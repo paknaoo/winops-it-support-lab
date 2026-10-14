@@ -23,3 +23,31 @@ Unexpected findings during the build and troubleshooting, and what changed as a 
 **Change:** D-002 was rewritten before any VM was built: all four segments are named host-only VMnets. No rework of VMs was needed.
 
 **Takeaway:** Verify a platform capability in its own interface or documentation before basing a design decision on it — and record the decision only once the assumption has been checked.
+
+## LL-003 — NIC order in the `.vmx` file does not match `vmxN` order in FreeBSD
+
+**Phase:** 02 · **Date:** 2026-10-14
+
+**What happened:** The five network adapters were added to FW01 as `ethernet0`–`ethernet4` in the order WAN, MGMT, USERS, SERVERS, BACKUP. FreeBSD enumerated them in PCI slot order instead: only WAN kept its expected name (`vmx0`); MGMT came up as `vmx2`, USERS as `vmx3`, SERVERS as `vmx4` and BACKUP as `vmx1`.
+
+**Change:** MAC addresses were recorded for every adapter before first boot and interfaces were assigned in OPNsense by MAC, not by position. The mapping was confirmed with `ifconfig`.
+
+**Takeaway:** Never assume NIC order on a multi-homed VM. Identify interfaces by MAC address; assigning by position would have silently put segments on the wrong interfaces.
+
+## LL-004 — A misleading error message pointed at the wrong field
+
+**Phase:** 02 · **Date:** 2026-10-14
+
+**What happened:** Changing an interface description failed with *"You specified an IPv6 prefix ID that is already in use"*. The description was not the problem: the default IPv6 configuration (Track Interface) used the same prefix ID on several interfaces, and the form validation failed on save.
+
+**Change:** IPv6 Configuration Type was set to None on all interfaces, in line with D-004, after which the description saved.
+
+**Takeaway:** A validation error is raised for the whole form, not necessarily the field being edited. Read the message for what it names, not for what was just changed.
+
+## LL-005 — "Restore web GUI access defaults" is asked per interface
+
+**Phase:** 02 · **Date:** 2026-10-14
+
+**What happened:** The console prompt *Restore web GUI access defaults* appears when setting the IP address of every interface, not only LAN.
+
+**Takeaway:** The setting is global to the web GUI, so answering it once is enough. As a result the GUI currently listens on all interfaces; restricting it to MGMT is planned for Phase 13.

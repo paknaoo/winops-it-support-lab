@@ -16,4 +16,33 @@ All lab segments are host-only VMnets in VMware Workstation Pro 25H2, named with
 
 Only MGMT has a host virtual adapter, so the host cannot bypass the firewall to reach USERS, SERVERS or BACKUP (D-001).
 
-> Gateway addresses `.254` are the planned FW01 interface addresses and are validated in Phase 02.
+## FW01 — OPNsense
+
+| Property | Value |
+|---|---|
+| Hostname | `FW01.ad.paknaoo.test` |
+| Version | OPNsense 26.7.7 |
+| Resources | 2 GB RAM, 2 vCPU, 20 GB thin disk, BIOS |
+| File system | UFS (D-003) |
+| Network adapters | 5 × vmxnet3, static MAC addresses |
+| IP version | IPv4 only (D-004) |
+| DNS | Unbound, recursive from the root servers (D-005) |
+| DHCP | None on FW01 — Dnsmasq disabled (D-006); DHCP relay to DC01 from Phase 08 |
+
+### Interfaces
+
+Interfaces are assigned by MAC address because FreeBSD's `vmxN` order does not follow the `.vmx` adapter order (LL-003).
+
+| OPNsense interface | Description | Device | MAC | IPv4 | VMware network |
+|---|---|---|---|---|---|
+| WAN | WAN | vmx0 | 00:50:56:3F:9E:8F | DHCP (192.168.126.137/24), gateway 192.168.126.2 | VMnet8 (NAT) |
+| LAN | MGMT | vmx2 | 00:50:56:2A:6D:F1 | 10.20.40.254/24 | VMnet15 `winops-mgmt` |
+| OPT1 | USERS | vmx3 | 00:50:56:2E:1D:20 | 10.20.10.254/24 | VMnet12 `winops-users` |
+| OPT2 | SERVERS | vmx4 | 00:50:56:3B:94:A8 | 10.20.20.254/24 | VMnet13 `winops-servers` |
+| OPT3 | BACKUP | vmx1 | 00:50:56:39:05:F3 | 10.20.30.254/24 | VMnet14 `winops-backup` |
+
+MGMT is the OPNsense LAN interface, so the default anti-lockout rule protects web GUI access from the host (D-001).
+
+### Known gaps
+
+- The web GUI currently listens on all interfaces. Restricting it to MGMT is part of the firewall policy in Phase 13.

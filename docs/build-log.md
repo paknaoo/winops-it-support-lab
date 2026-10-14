@@ -18,7 +18,7 @@ Design rationale is recorded in [decisions.md](decisions.md); unexpected finding
 
 ## Phase 01 — VMware virtual networks
 
-**Date:** 2026-10-11 · **Commit:** _to be added_ · **Evidence:** [phase-01-vmware-networks/validation.md](../evidence/phase-01-vmware-networks/validation.md)
+**Date:** 2026-10-11 · **Commit:** `859034b` · **Evidence:** [phase-01-vmware-networks/validation.md](../evidence/phase-01-vmware-networks/validation.md)
 
 - Created four host-only VMnets in Virtual Network Editor (VMware Workstation Pro 25H2), renamed with a `winops-` prefix: VMnet12 `winops-users`, VMnet13 `winops-servers`, VMnet14 `winops-backup`, VMnet15 `winops-mgmt`.
 - Disabled VMware DHCP on all four; addressing will come from OPNsense and DC01.
@@ -26,3 +26,16 @@ Design rationale is recorded in [decisions.md](decisions.md); unexpected finding
 - Left VMnet8 (NAT, 192.168.126.0/24, gateway 192.168.126.2) unchanged as the WAN for FW01.
 - Confirmed that no existing network on the host overlaps 10.20.0.0/16.
 - Updated **D-001** (MGMT is VMnet15, not VMnet40) and recorded **D-002**: named host-only VMnets for all lab segments — see [decisions.md](decisions.md).
+
+## Phase 02 — FW01 OPNsense base build
+
+**Date:** 2026-10-14 · **Commit:** _to be added_ · **Evidence:** [phase-02-opnsense-base/validation.md](../evidence/phase-02-opnsense-base/validation.md)
+
+- Built the FW01 VM: 2 GB RAM, 2 vCPU, 20 GB thin disk, BIOS, five vmxnet3 adapters with static MAC addresses; sound, USB and printer devices removed.
+- Installed OPNsense 26.7 on UFS (**D-003**) and updated to 26.7.7. Hostname `FW01.ad.paknaoo.test`, time zone Europe/London.
+- Assigned interfaces by MAC address after finding that FreeBSD's `vmxN` order differs from the `.vmx` adapter order (LL-003): WAN, MGMT (LAN), USERS, SERVERS, BACKUP, with gateway `.254` on each internal segment.
+- Set IPv6 to None on all interfaces (**D-004**), which also resolved a misleading form error (LL-004).
+- Configured Unbound as a recursive resolver with no DHCP-supplied upstream DNS; disabled "Block private networks" on WAN, kept "Block bogon networks" (**D-005**).
+- Confirmed Dnsmasq is disabled with no DHCP ranges (**D-006**).
+- Validated web GUI access from the host through MGMT only.
+- Took VMware snapshot `FW01-phase02-baseline` as a build rollback point (not a backup).
