@@ -59,3 +59,23 @@
 **Alternatives considered:** DHCP on FW01 - rejected: the lab is designed to practise Windows DHCP, failover of addressing to DC01 and relay troubleshooting (INC002).
 
 **Consequences:** No risk of a competing DHCP server on any segment, and one less service listening on the firewall. DHCP relay is configured as a separate service in Phase 08.
+
+## D-007 - Temporary TEMP-BUILD firewall rules during the build
+
+**Context:** OPNsense blocks all traffic on a new interface until rules are added. DC01, FS01 and the workstations need outbound access (internet via NAT, DNS through Unbound, inter-segment traffic) while they are built, but the restrictive alias-based policy is only designed in Phase 13, once the required AD and SMB flows are known.
+
+**Decision:** USERS and SERVERS each get one permissive rule - Pass, in, IPv4, source = the segment's own network, any protocol, any destination - with logging enabled. Both rules are described with the prefix `TEMP-BUILD:`. BACKUP has no rules (default block) until Phase 16. MGMT keeps the default LAN allow rule until Phase 13.
+
+**Alternatives considered:** Writing the final restrictive policy now - rejected: the flows it must allow do not exist yet, so the rules would be guessed and repeatedly loosened during the build. Allow-any rules without a source restriction - rejected: a rule limited to the segment's own network does not pass traffic with source addresses from other networks.
+
+**Consequences:** The build can proceed without firewall troubleshooting in every phase. The `TEMP-BUILD:` prefix makes the rules easy to find and remove in Phase 13, where an alias-based policy replaces them. Logging from the start provides a before-and-after record of the traffic the final policy must allow.
+
+## D-008 - Phase 03 end-to-end validation deferred to Phases 04 and 09
+
+**Context:** At Phase 03 no end hosts exist in USERS or SERVERS. A ping from FW01 to its own interface addresses proves only that the interfaces are up, not that traffic is forwarded between segments.
+
+**Decision:** Phase 03 validates the configuration (routing table, rules, source NAT, Unbound access). Forwarding tests are recorded as open checks in the Phase 03 validation and closed from DC01 in Phase 04 (SERVERS → gateway, internet, DNS) and from WKS-001 in Phase 09 (USERS ↔ SERVERS).
+
+**Alternatives considered:** Temporary Alpine Linux live VMs as test probes - rejected: an extra component outside the scope of a Windows lab. Merging Phases 03 and 04 - rejected: it mixes the network layer and the server build in one phase and makes faults harder to isolate.
+
+**Consequences:** Phase 03 is closed with explicitly open checks rather than an unverified PASS. The open checks are tracked in the Phase 03 validation file and updated with evidence when Phases 04 and 09 are completed.

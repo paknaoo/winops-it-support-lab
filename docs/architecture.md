@@ -43,6 +43,21 @@ Interfaces are assigned by MAC address because FreeBSD's `vmxN` order does not f
 
 MGMT is the OPNsense LAN interface, so the default anti-lockout rule protects web GUI access from the host (D-001).
 
+### Firewall policy (build stage)
+
+The current rules are temporary and exist only to allow the lab to be built (D-007). They are replaced by an alias-based restrictive policy in Phase 13.
+
+| Interface | Rules | Until |
+|---|---|---|
+| MGMT | Default LAN allow rule (and anti-lockout) | Phase 13 |
+| USERS | `TEMP-BUILD:` pass, source USERS net → any, logged | Phase 13 |
+| SERVERS | `TEMP-BUILD:` pass, source SERVERS net → any, logged | Phase 13 |
+| BACKUP | None — default block | Phase 16 |
+| WAN | None — default block | — |
+
+Outbound internet access uses automatic Source NAT: all lab networks are translated to the WAN interface address.
+
 ### Known gaps
 
 - The web GUI currently listens on all interfaces. Restricting it to MGMT is part of the firewall policy in Phase 13.
+- USERS, SERVERS and MGMT have permissive allow rules during the build (D-007).

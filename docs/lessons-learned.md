@@ -51,3 +51,19 @@ Unexpected findings during the build and troubleshooting, and what changed as a 
 **What happened:** The console prompt *Restore web GUI access defaults* appears when setting the IP address of every interface, not only LAN.
 
 **Takeaway:** The setting is global to the web GUI, so answering it once is enough. As a result the GUI currently listens on all interfaces; restricting it to MGMT is planned for Phase 13.
+
+## LL-006 — OPNsense 26.x renamed the NAT menus
+
+**Phase:** 03 · **Date:** 2026-10-15
+
+**What happened:** Guides for earlier OPNsense versions refer to *Outbound NAT* and *Port Forward*. In 26.x these are **Firewall → NAT → Source NAT** and **Destination NAT**.
+
+**Takeaway:** Match guides to the installed version, and look for the concept (source or destination translation) rather than the menu name.
+
+## LL-007 — The Apply button in the 26.x rules view is always visible
+
+**Phase:** 03 · **Date:** 2026-10-15
+
+**What happened:** In the new firewall rules view the Apply button is shown permanently. Unlike in older versions, it does not indicate pending changes.
+
+**Takeaway:** Do not use the Apply button as a signal that a change is still waiting to be applied; check the rule itself.

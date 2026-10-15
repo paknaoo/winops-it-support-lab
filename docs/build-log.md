@@ -29,7 +29,7 @@ Design rationale is recorded in [decisions.md](decisions.md); unexpected finding
 
 ## Phase 02 — FW01 OPNsense base build
 
-**Date:** 2026-10-14 · **Commit:** _to be added_ · **Evidence:** [phase-02-opnsense-base/validation.md](../evidence/phase-02-opnsense-base/validation.md)
+**Date:** 2026-10-14 · **Commit:** `c0bc127` · **Evidence:** [phase-02-opnsense-base/validation.md](../evidence/phase-02-opnsense-base/validation.md)
 
 - Built the FW01 VM: 2 GB RAM, 2 vCPU, 20 GB thin disk, BIOS, five vmxnet3 adapters with static MAC addresses; sound, USB and printer devices removed.
 - Installed OPNsense 26.7 on UFS (**D-003**) and updated to 26.7.7. Hostname `FW01.ad.paknaoo.test`, time zone Europe/London.
@@ -39,3 +39,13 @@ Design rationale is recorded in [decisions.md](decisions.md); unexpected finding
 - Confirmed Dnsmasq is disabled with no DHCP ranges (**D-006**).
 - Validated web GUI access from the host through MGMT only.
 - Took VMware snapshot `FW01-phase02-baseline` as a build rollback point (not a backup).
+
+## Phase 03 — Routing and build-time firewall rules
+
+**Date:** 2026-10-15 · **Commit:** _to be added_ · **Evidence:** [phase-03-routing-rules/validation.md](../evidence/phase-03-routing-rules/validation.md)
+
+- Verified the routing table: the four lab segments are directly connected and the default route points to the VMware NAT gateway on WAN.
+- Added temporary logged pass rules on USERS and SERVERS, limited to each segment's own network and prefixed `TEMP-BUILD:` (**D-007**). BACKUP stays on default block until Phase 16; MGMT keeps the default LAN allow rule until Phase 13.
+- Verified automatic Source NAT translates all lab networks to the WAN address.
+- Checked that Unbound listens on all interfaces with no restrictive access lists, so DC01 can use it as its forwarder.
+- Deferred end-to-end forwarding tests to Phases 04 and 09, when end hosts exist (**D-008**); open checks are tracked in the Phase 03 validation.
