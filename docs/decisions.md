@@ -79,3 +79,23 @@
 **Alternatives considered:** Temporary Alpine Linux live VMs as test probes - rejected: an extra component outside the scope of a Windows lab. Merging Phases 03 and 04 - rejected: it mixes the network layer and the server build in one phase and makes faults harder to isolate.
 
 **Consequences:** Phase 03 is closed with explicitly open checks rather than an unverified PASS. The open checks are tracked in the Phase 03 validation file and updated with evidence when Phases 04 and 09 are completed.
+
+## D-009 - VMware Tools Typical install, host time synchronisation disabled
+
+**Context:** DC01 will be the time source for the domain and must synchronise with external NTP (Phase 06). VMware Tools can set the guest clock from the host and offers Typical and Complete installs.
+
+**Decision:** VMware Tools is installed with the Typical option. Periodic time synchronisation with the host is disabled in the VM options from the first boot. Disabling synchronisation on events such as resume and snapshot restore follows in Phase 06.
+
+**Alternatives considered:** Complete install - rejected: it adds optional components a domain controller does not need, and every extra component widens the attack surface. Host time synchronisation - rejected: the guest clock would follow the host instead of the NTP hierarchy, and two competing time sources on a DC lead to clock jumps and Kerberos failures.
+
+**Consequences:** DC01 keeps one time authority, configured explicitly in Phase 06. Until then it uses the Windows default time source.
+
+## D-010 - Apply Windows updates before promotion to domain controller
+
+**Context:** A fresh Windows Server 2025 installation is several cumulative updates behind. DC01 is promoted to a domain controller in Phase 05.
+
+**Decision:** All available updates are installed through sconfig before AD DS is installed.
+
+**Alternatives considered:** Promote first and patch later - rejected: AD DS would run on an unpatched system, and the long first round of updates and restarts would fall on a live domain controller.
+
+**Consequences:** Promotion starts from a patched baseline. The first update round on 2 GB RAM took over an hour (LL-009). Ongoing updates are managed through Group Policy from Phase 10.

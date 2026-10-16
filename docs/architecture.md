@@ -57,7 +57,22 @@ The current rules are temporary and exist only to allow the lab to be built (D-0
 
 Outbound internet access uses automatic Source NAT: all lab networks are translated to the WAN interface address.
 
-### Known gaps
+## DC01 — domain controller
+
+| Property | Value |
+|---|---|
+| Hostname | `DC01` (domain `ad.paknaoo.test` from Phase 05) |
+| OS | Windows Server 2025 Standard Evaluation, Server Core |
+| Resources | 2 GB RAM, 2 vCPU, 60 GB thin NVMe disk, UEFI with Secure Boot |
+| Network | e1000e (Intel 82574L) on `winops-servers`, MAC 00:50:56:23:6A:A6 |
+| IPv4 | 10.20.20.10/24, gateway 10.20.20.254 |
+| DNS client | 10.20.20.254 (Unbound on FW01) until promotion in Phase 05 |
+| Management | Remote management enabled; remote desktop disabled |
+| Time | Host time synchronisation disabled (D-009); NTP configured in Phase 06 |
+
+The e1000e adapter was chosen because Windows Setup includes its driver; vmxnet3 would need the VMware Tools driver during installation.
+
+## Known gaps
 
 - The web GUI currently listens on all interfaces. Restricting it to MGMT is part of the firewall policy in Phase 13.
 - USERS, SERVERS and MGMT have permissive allow rules during the build (D-007).

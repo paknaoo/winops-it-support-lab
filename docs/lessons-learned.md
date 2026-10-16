@@ -67,3 +67,41 @@ Unexpected findings during the build and troubleshooting, and what changed as a 
 **What happened:** In the new firewall rules view the Apply button is shown permanently. Unlike in older versions, it does not indicate pending changes.
 
 **Takeaway:** Do not use the Apply button as a signal that a change is still waiting to be applied; check the rule itself.
+
+## LL-008 — The New VM wizard cannot select a custom VMnet
+
+**Phase:** 04 · **Date:** 2026-10-15
+
+**What happened:** The VMware Workstation New Virtual Machine wizard only offers bridged, NAT, host-only and no network. Named VMnets such as `winops-servers` are not listed.
+
+**Change:** The wizard is completed with host-only, and the adapter is switched to the correct VMnet in Customize Hardware before the VM is powered on for the first time.
+
+**Takeaway:** Check the adapter before first boot. Left on host-only, the VM would start in VMnet1 with VMware DHCP, outside the lab and outside the firewall.
+
+## LL-009 — The first Windows Update round on 2 GB RAM takes over an hour
+
+**Phase:** 04 · **Date:** 2026-10-15
+
+**What happened:** Installing updates on a fresh Windows Server 2025 Server Core VM with 2 GB RAM took more than an hour, with long periods of no visible progress in sconfig.
+
+**Change:** Progress was confirmed in Task Manager (opened with Ctrl+Alt+Insert in the VMware console) from the CPU and memory use of TiWorker, and the update was left to finish.
+
+**Takeaway:** On Server Core, check worker activity instead of judging progress from the console. Never interrupt a cumulative update: it can leave the system damaged.
+
+## LL-010 — VMware Tools installer runs with a GUI on Server Core
+
+**Phase:** 04 · **Date:** 2026-10-15
+
+**What happened:** The VMware Tools installer opened in graphical mode on Server Core, despite the absence of Desktop Experience.
+
+**Takeaway:** Server Core can still display some installer windows; a silent install is not required for VMware Tools.
+
+## LL-011 — The TEMP-BUILD log shows traffic the lab did not configure
+
+**Phase:** 04 · **Date:** 2026-10-15
+
+**What happened:** The logged TEMP-BUILD rule on SERVERS recorded, alongside the planned test traffic, NTP queries from DC01 to an external server (the Windows default time source) and NetBIOS name queries to FW01.
+
+**Change:** Both are noted as input for later phases: NTP moves to the configured source in Phase 06, and the restrictive policy in Phase 13 will be written from the observed flows rather than from assumptions.
+
+**Takeaway:** Logging a permissive rule during the build turns it into a traffic baseline. It shows what a host actually does, not what it was configured to do.

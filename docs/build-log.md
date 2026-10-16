@@ -42,10 +42,23 @@ Design rationale is recorded in [decisions.md](decisions.md); unexpected finding
 
 ## Phase 03 — Routing and build-time firewall rules
 
-**Date:** 2026-10-15 · **Commit:** _to be added_ · **Evidence:** [phase-03-routing-rules/validation.md](../evidence/phase-03-routing-rules/validation.md)
+**Date:** 2026-10-15 · **Commit:** `eb9b61d` · **Evidence:** [phase-03-routing-rules/validation.md](../evidence/phase-03-routing-rules/validation.md)
 
 - Verified the routing table: the four lab segments are directly connected and the default route points to the VMware NAT gateway on WAN.
 - Added temporary logged pass rules on USERS and SERVERS, limited to each segment's own network and prefixed `TEMP-BUILD:` (**D-007**). BACKUP stays on default block until Phase 16; MGMT keeps the default LAN allow rule until Phase 13.
 - Verified automatic Source NAT translates all lab networks to the WAN address.
 - Checked that Unbound listens on all interfaces with no restrictive access lists, so DC01 can use it as its forwarder.
 - Deferred end-to-end forwarding tests to Phases 04 and 09, when end hosts exist (**D-008**); open checks are tracked in the Phase 03 validation.
+
+## Phase 04 — DC01 build (Server Core)
+
+**Date:** 2026-10-15 · **Commit:** _to be added_ · **Evidence:** [phase-04-dc01-build/validation.md](../evidence/phase-04-dc01-build/validation.md)
+
+- Built the DC01 VM: Windows Server 2025 Standard Evaluation, Server Core, UEFI with Secure Boot, 2 GB RAM, 2 vCPU, 60 GB thin NVMe disk, one e1000e adapter on `winops-servers`. Sound, USB, printer and, after installation, the CD/DVD drive were removed.
+- Moved the adapter from host-only to `winops-servers` before first boot (LL-008).
+- Installed VMware Tools (Typical) and disabled host time synchronisation (**D-009**).
+- Configured DC01 in sconfig: computer name, remote management enabled, remote desktop disabled, updates set to download only, static IP 10.20.20.10/24 with gateway and temporary DNS 10.20.20.254 (Unbound on FW01) until promotion in Phase 05.
+- Installed all available Windows updates before promotion (**D-010**); the first round took over an hour (LL-009).
+- Validated the SERVERS path end to end: gateway, internet through source NAT, DNS through Unbound and HTTPS. This closed Phase 03 deferred checks D1–D4.
+- Reviewed the TEMP-BUILD log and recorded unplanned NTP and NetBIOS traffic as input for Phases 06 and 13 (LL-011).
+- Deviation from plan: the disk is 60 GB (the wizard default for Server 2025) instead of 40 GB; kept because the disk is thin-provisioned.
