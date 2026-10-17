@@ -105,3 +105,43 @@ Unexpected findings during the build and troubleshooting, and what changed as a 
 **Change:** Both are noted as input for later phases: NTP moves to the configured source in Phase 06, and the restrictive policy in Phase 13 will be written from the observed flows rather than from assumptions.
 
 **Takeaway:** Logging a permissive rule during the build turns it into a traffic baseline. It shows what a host actually does, not what it was configured to do.
+
+## LL-012 — A missing hyphen turns a parameter name into a value
+
+**Phase:** 05 · **Date:** 2026-10-17
+
+**What happened:** `Install-ADDSForest DomainName ...` failed with *"A positional parameter cannot be found that accepts argument 'DomainName'"*. Without the leading `-`, PowerShell treated the parameter name as a positional value.
+
+**Change:** The command was split into shorter lines that are easier to check in the VM console before running.
+
+**Takeaway:** In a console without copy and paste, long one-line commands hide typing errors. Build them in short, readable pieces.
+
+## LL-013 — A password typed as prompt text was exposed
+
+**Phase:** 05 · **Date:** 2026-10-17
+
+**What happened:** In the first promotion attempt the DSRM password was passed as the `-Prompt` argument of `Read-Host`, not typed into the secure input. It was displayed on screen and recorded in the local transcript and a screenshot.
+
+**Change:** The password was treated as compromised and a new DSRM password was set in the successful promotion. The screenshot is excluded from the repository, and the line is removed from the local transcript before the file is used.
+
+**Takeaway:** Secrets are typed only into the `Read-Host -AsSecureString` input, never as a command argument or label. Anything on the command line can end up in a transcript, history or screenshot.
+
+## LL-014 — A failed dcdiag test is not always a fault
+
+**Phase:** 05 · **Date:** 2026-10-17
+
+**What happened:** `dcdiag /q` reported `DC01 failed test DFSREvent` straight after promotion.
+
+**Change:** The DFS Replication log was read instead of acting on the result. The test counts any warning or error from the last 24 hours; the events came from before and during promotion, and SYSVOL had been initialised (event 4602, then 6016 followed by 6018).
+
+**Takeaway:** Understand what a diagnostic test measures before treating its result as a verdict. Check the underlying evidence, and re-run the test once the time window no longer covers the event.
+
+## LL-015 — Promotion leaves DNS root hints enabled
+
+**Phase:** 05 · **Date:** 2026-10-17
+
+**What happened:** Promotion converted DC01's previous DNS server (Unbound on FW01) into a forwarder, but left `UseRootHint` set to True.
+
+**Change:** Root hints were disabled to match the design (D-011).
+
+**Takeaway:** Review the defaults a wizard or promotion leaves behind. A configuration that works is not necessarily the one that was designed.

@@ -16,3 +16,6 @@ evidence-raw/
 # Windows
 Thumbs.db
 desktop.ini
+
+# Transcripts never belong in evidence/
+evidence/**/*.txt

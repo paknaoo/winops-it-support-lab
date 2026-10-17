@@ -52,7 +52,7 @@ Design rationale is recorded in [decisions.md](decisions.md); unexpected finding
 
 ## Phase 04 — DC01 build (Server Core)
 
-**Date:** 2026-10-15 · **Commit:** _to be added_ · **Evidence:** [phase-04-dc01-build/validation.md](../evidence/phase-04-dc01-build/validation.md)
+**Date:** 2026-10-15 · **Commit:** `d0905fe` · **Evidence:** [phase-04-dc01-build/validation.md](../evidence/phase-04-dc01-build/validation.md)
 
 - Built the DC01 VM: Windows Server 2025 Standard Evaluation, Server Core, UEFI with Secure Boot, 2 GB RAM, 2 vCPU, 60 GB thin NVMe disk, one e1000e adapter on `winops-servers`. Sound, USB, printer and, after installation, the CD/DVD drive were removed.
 - Moved the adapter from host-only to `winops-servers` before first boot (LL-008).
@@ -62,3 +62,19 @@ Design rationale is recorded in [decisions.md](decisions.md); unexpected finding
 - Validated the SERVERS path end to end: gateway, internet through source NAT, DNS through Unbound and HTTPS. This closed Phase 03 deferred checks D1–D4.
 - Reviewed the TEMP-BUILD log and recorded unplanned NTP and NetBIOS traffic as input for Phases 06 and 13 (LL-011).
 - Deviation from plan: the disk is 60 GB (the wizard default for Server 2025) instead of 40 GB; kept because the disk is thin-provisioned.
+- Closed on 2026-10-17: no outstanding updates and time zone `GMT Standard Time` confirmed.
+
+## Phase 05 — AD DS and DNS
+
+**Date:** 2026-10-17 · **Commit:** _to be added_ · **Evidence:** [phase-05-adds-dns/validation.md](../evidence/phase-05-adds-dns/validation.md)
+
+- Took VMware snapshot `DC01-phase04-pre-promotion` with the VM powered off — the last point at which restoring DC01 from a snapshot is safe.
+- Installed the AD DS role and promoted DC01 to the first domain controller of a new forest, `ad.paknaoo.test` (NetBIOS `PAKNAOO`), with integrated DNS and the default Windows 2025 functional levels. The DSRM password was entered through `Read-Host -AsSecureString`.
+- Kept the built-in `PAKNAOO\Administrator` as a break-glass account; named admin accounts follow in Phase 07.
+- Set the DC01 DNS client to its own address, then loopback (**D-013**).
+- Kept Unbound on FW01 as the only forwarder and disabled root hints, which promotion had left on (**D-011**, LL-015).
+- Created AD-integrated reverse zones for all four segments and registered DC01's PTR record (**D-012**).
+- Recorded that IPv6 stays enabled in Windows on DC01 (amendment to **D-004**).
+- Validated domain, forest, services, SYSVOL, forward, reverse and SRV lookups, and external resolution.
+- Investigated a `dcdiag` DFSREvent failure; it was caused by events logged during promotion (LL-014). A clean re-run is due at the start of Phase 07.
+- Treated a DSRM password exposed in a failed attempt as compromised and set a new one (LL-013).

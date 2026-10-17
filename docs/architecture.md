@@ -61,16 +61,46 @@ Outbound internet access uses automatic Source NAT: all lab networks are transla
 
 | Property | Value |
 |---|---|
-| Hostname | `DC01` (domain `ad.paknaoo.test` from Phase 05) |
+| Hostname | `DC01.ad.paknaoo.test` |
 | OS | Windows Server 2025 Standard Evaluation, Server Core |
 | Resources | 2 GB RAM, 2 vCPU, 60 GB thin NVMe disk, UEFI with Secure Boot |
 | Network | e1000e (Intel 82574L) on `winops-servers`, MAC 00:50:56:23:6A:A6 |
 | IPv4 | 10.20.20.10/24, gateway 10.20.20.254 |
-| DNS client | 10.20.20.254 (Unbound on FW01) until promotion in Phase 05 |
+| Roles | AD DS, DNS Server (Phase 05) |
+| DNS client | 10.20.20.10, then 127.0.0.1 (D-013) |
 | Management | Remote management enabled; remote desktop disabled |
 | Time | Host time synchronisation disabled (D-009); NTP configured in Phase 06 |
 
 The e1000e adapter was chosen because Windows Setup includes its driver; vmxnet3 would need the VMware Tools driver during installation.
+
+IPv6 remains enabled in Windows on DC01, as Microsoft does not support disabling it on domain controllers. The lab is IPv4-only at the network level (D-004).
+
+**Recovery:** DC01 is not restored from VMware snapshots after promotion. A snapshot restore rolls the AD database back in time: every change since the snapshot is lost, including computer account password changes, which breaks the secure channel of domain members; with more than one DC it also causes USN rollback. The last safe snapshot is `DC01-phase04-pre-promotion`, taken before AD DS was installed. DC01 is protected by System State backup from Phase 17.
+
+## Active Directory
+
+| Property | Value |
+|---|---|
+| Forest / domain | `ad.paknaoo.test` (single domain) |
+| NetBIOS name | `PAKNAOO` |
+| Functional level | Windows2025Forest / Windows2025Domain |
+| Domain controllers | DC01 — PDC emulator and schema master (single DC, holds all FSMO roles) |
+| Built-in Administrator | `PAKNAOO\Administrator`, kept as a break-glass account; named admin accounts (`adm-*`) from Phase 07 |
+
+## DNS
+
+Resolution chain: domain members → DC01 (AD-integrated DNS) → Unbound on FW01 (recursive) → root servers.
+
+| Zone | Type | Replication | Purpose |
+|---|---|---|---|
+| `ad.paknaoo.test` | Forward, AD-integrated | Promotion default | Domain records |
+| `_msdcs.ad.paknaoo.test` | Forward, AD-integrated | Promotion default | DC locator records |
+| `10.20.10.in-addr.arpa` | Reverse, AD-integrated | Forest | USERS (D-012) |
+| `20.20.10.in-addr.arpa` | Reverse, AD-integrated | Forest | SERVERS (D-012) |
+| `30.20.10.in-addr.arpa` | Reverse, AD-integrated | Forest | BACKUP (D-012) |
+| `40.20.10.in-addr.arpa` | Reverse, AD-integrated | Forest | MGMT (D-012) |
+
+External names are sent only to the forwarder 10.20.20.254 (Unbound on FW01); root hints are disabled (D-011).
 
 ## Known gaps
 

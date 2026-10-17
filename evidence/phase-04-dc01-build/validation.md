@@ -15,10 +15,14 @@
 | 7 | Resolve names through Unbound on FW01 | `Resolve-DnsName opnsense.org -Server 10.20.20.254` | A record returned | PASS — closes Phase 03 D3 |
 | 8 | Full path: DNS, NAT and TCP | `Test-NetConnection opnsense.org -Port 443` | `TcpTestSucceeded : True` | PASS |
 | 9 | Traffic matched and logged by the TEMP-BUILD rule | FW01 → Firewall → Log Files → Live View, filter 10.20.20.10 — [screenshot](screenshots/phase04_fw01_liveview_temp_build.png) | Pass entries from 10.20.20.10 labelled `TEMP-BUILD: SERVERS outbound during build` | PASS — closes Phase 03 D4 |
-| 10 | No outstanding updates before promotion (D-010) | sconfig → 6 Install updates | No applicable updates | OPEN — to confirm at the start of Phase 05 |
-| 11 | Time zone | `Get-TimeZone` | `GMT Standard Time` | OPEN — to confirm at the start of Phase 05 |
+| 10 | No outstanding updates before promotion (D-010) | sconfig → 6 Install updates | No applicable updates | PASS — confirmed 2026-10-17, before promotion |
+| 11 | Time zone | `Get-TimeZone` | `GMT Standard Time` | PASS — confirmed 2026-10-17 |
 
 Checks 3–8 are shown in one console [screenshot](screenshots/phase04_dc01_validation.png).
+
+**Note on checks 10 and 11:** confirmed at the start of the Phase 05 session, before any AD DS change. Recorded in the build notes; no screenshot was captured. Results: sconfig reported *No applicable updates*; `Get-TimeZone` returned `GMT Standard Time` — (UTC+00:00) Dublin, Edinburgh, Lisbon, London, `SupportsDaylightSavingTime : True`.
+
+**Note on checks 10 and 11:** confirmed on DC01 at the start of Phase 05, before promotion. sconfig reported *No applicable updates*; `Get-TimeZone` returned `GMT Standard Time` — (UTC+00:00) Dublin, Edinburgh, Lisbon, London, `SupportsDaylightSavingTime : True`. The results were recorded during the build session; no screenshot was captured.
 
 **Note on check 7:** the answer includes an AAAA record. This is DNS data returned by Unbound, not IPv6 connectivity; the lab remains IPv4-only (D-004).
 

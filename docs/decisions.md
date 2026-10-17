@@ -99,3 +99,41 @@
 **Alternatives considered:** Promote first and patch later - rejected: AD DS would run on an unpatched system, and the long first round of updates and restarts would fall on a live domain controller.
 
 **Consequences:** Promotion starts from a patched baseline. The first update round on 2 GB RAM took over an hour (LL-009). Ongoing updates are managed through Group Policy from Phase 10.
+
+## D-011 - DC01 forwards external queries to Unbound only; root hints disabled
+
+**Context:** DC01 resolves the domain zones itself and must send all other queries upstream. Promotion set the previous DNS server, Unbound on FW01 (10.20.20.254), as a forwarder but left root hints enabled (LL-015).
+
+**Decision:** DC01 uses 10.20.20.254 as its only forwarder, with `UseRootHint` set to False.
+
+**Alternatives considered:** Keeping root hints as a fallback - rejected: if Unbound stopped answering, DC01 would silently start resolving from the root servers itself, bypassing the lab's resolver. Once the restrictive firewall policy is in place (Phase 13), those queries would be blocked, producing intermittent and misleading DNS failures.
+
+**Consequences:** All external DNS leaves the lab through one resolver, which keeps resolution predictable and gives one point to log and control in Phase 13. If Unbound is down, external resolution fails cleanly, and that is the expected symptom during DNS troubleshooting (INC003).
+
+## D-012 - Reverse lookup zones for all four segments from the start
+
+**Context:** PTR records are needed for servers now, for DHCP clients in USERS (Phase 08) and for PRTG01 and WAZUH01 on MGMT (repositories 2 and 3).
+
+**Decision:** AD-integrated reverse zones are created for 10.20.10.0/24, 10.20.20.0/24, 10.20.30.0/24 and 10.20.40.0/24, replicated forest-wide.
+
+**Alternatives considered:** Creating each zone when its first host appears - rejected: hosts joining before their zone exists do not register PTR records, and the gap only shows later as failed reverse lookups in logs and monitoring.
+
+**Consequences:** Every host registers both A and PTR records from its first boot in the domain. Reverse lookups in logs, `tracert` and monitoring return names instead of bare addresses.
+
+## D-013 - DC01 DNS client: own address first, loopback second
+
+**Context:** After promotion DC01 is both a DNS server and a DNS client of itself.
+
+**Decision:** The DNS client order on DC01 is 10.20.20.10 followed by 127.0.0.1.
+
+**Alternatives considered:** Loopback only, or loopback first - rejected: Microsoft guidance for domain controllers is to list loopback last, not first. FW01 as a DNS server - rejected: Unbound does not hold the AD zones, so DC locator and registration would fail.
+
+**Consequences:** DC01 resolves the domain zones from its own DNS service and registers its records there. When a second DC exists, its address goes into the list ahead of loopback.
+
+## D-004 amendment (Phase 05) - IPv6 stays enabled in Windows on DC01
+
+**Context:** D-004 makes the lab IPv4-only. Microsoft does not support disabling IPv6 on domain controllers.
+
+**Decision:** IPv6 remains enabled in Windows on DC01. IPv4-only applies at the network level: FW01 has no IPv6 addressing or routing.
+
+**Consequences:** DC01 registers an AAAA record with its link-local address. This record is expected and is not a sign of IPv6 connectivity.
