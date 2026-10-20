@@ -69,13 +69,13 @@ Outbound internet access uses automatic Source NAT: all lab networks are transla
 | Roles | AD DS, DNS Server (Phase 05) |
 | DNS client | 10.20.20.10, then 127.0.0.1 (D-013) |
 | Management | Remote management enabled; remote desktop disabled |
-| Time | Host time synchronisation disabled (D-009); NTP configured in Phase 06 |
+| Time | PDC emulator, syncs from `0/1/2.pool.ntp.org` (D-014); VMware time synchronisation fully disabled (D-009, D-015) |
 
 The e1000e adapter was chosen because Windows Setup includes its driver; vmxnet3 would need the VMware Tools driver during installation.
 
 IPv6 remains enabled in Windows on DC01, as Microsoft does not support disabling it on domain controllers. The lab is IPv4-only at the network level (D-004).
 
-**Recovery:** DC01 is not restored from VMware snapshots after promotion. A snapshot restore rolls the AD database back in time: every change since the snapshot is lost, including computer account password changes, which breaks the secure channel of domain members; with more than one DC it also causes USN rollback. The last safe snapshot is `DC01-phase04-pre-promotion`, taken before AD DS was installed. DC01 is protected by System State backup from Phase 17.
+**Recovery:** DC01 is not restored from VMware snapshots once the domain has members. A snapshot restore rolls the AD database back in time: every change since the snapshot is lost, including computer account password changes, which breaks the secure channel of domain members; with more than one DC it also causes USN rollback. Until the first domain join in Phase 09 a single temporary snapshot, `DC01-phase06-temp-pre-join`, is kept as a safety net (D-016); it is deleted before WKS-001 joins. From then on DC01 is protected by System State backup (Phase 17).
 
 ## Active Directory
 
@@ -101,6 +101,18 @@ Resolution chain: domain members → DC01 (AD-integrated DNS) → Unbound on FW0
 | `40.20.10.in-addr.arpa` | Reverse, AD-integrated | Forest | MGMT (D-012) |
 
 External names are sent only to the forwarder 10.20.20.254 (Unbound on FW01); root hints are disabled (D-011).
+
+## Time
+
+Hierarchy: `pool.ntp.org` (three peers) → DC01, PDC emulator, reliable time source → domain members (`NT5DS`). See D-014.
+
+VMware does not set the time of DC01 at all (D-015).
+
+## Lab operation
+
+- Start order: FW01 → DC01 → other servers → workstations.
+- At the start of each session: `w32tm /resync` on DC01.
+- Shut down cleanly (`Stop-Computer`); never suspend a VM.
 
 ## Known gaps
 

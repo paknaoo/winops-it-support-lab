@@ -145,3 +145,41 @@ Unexpected findings during the build and troubleshooting, and what changed as a 
 **Change:** Root hints were disabled to match the design (D-011).
 
 **Takeaway:** Review the defaults a wizard or promotion leaves behind. A configuration that works is not necessarily the one that was designed.
+
+## LL-016 — A raw transcript was committed to the public repository
+
+**Phase:** 05 · **Date:** 2026-10-17
+
+**What happened:** A host PowerShell transcript was started with a mistyped path in `evidence/` instead of `evidence-raw/`. `.gitignore` only excluded `evidence-raw/`, so `git add evidence` staged the transcript and it was pushed with the phase commit. The file contained the host's computer and account names; a check found no passwords.
+
+**Change:** The file was moved to `evidence-raw/`, removed from the index, and the phase commit was amended and force-pushed, so the file is not in the branch history. `evidence/**/*.txt` was added to `.gitignore`.
+
+**Takeaway:** The secret scan before a commit checks content, not file names. Read the `git status` file list as carefully as the diff, and make `.gitignore` block whole classes of files rather than relying on them being saved in the right folder.
+
+## LL-017 — A new forest's PDC reports stratum 1 from its own hardware clock
+
+**Phase:** 06 · **Date:** 2026-10-20
+
+**What happened:** Before NTP was configured, `w32tm /query /status` on DC01 reported *Stratum: 1 (primary reference - syncd by radio clock)*. The source was in fact `Local CMOS Clock` (ReferenceId `LOCL`): the PDC emulator of a new forest serves its own hardware clock and announces it as a top-level reference. Every domain member would have accepted that time as authoritative.
+
+**Takeaway:** Read the stratum together with the Source and ReferenceId fields. A low stratum on its own says nothing about where the time comes from.
+
+## LL-018 — The .vmx file shows a VM running on snapshot delta disks
+
+**Phase:** 06 · **Date:** 2026-10-20
+
+**What happened:** While editing `DC01.vmx`, `nvme0:0.fileName = "DC01-000002.vmdk"` showed that DC01 was running on a chain of snapshot delta disks, not on its base disk.
+
+**Change:** The old snapshots were consolidated into the base disk, and a single temporary snapshot with an explicit deletion deadline was taken (D-016).
+
+**Takeaway:** A snapshot that has served its purpose turns into a risk (an accidental restore) and a cost (a growing delta disk and slower I/O). Give every snapshot a reason and an end date.
+
+## LL-019 — Understand why a rule exists, not just the rule
+
+**Phase:** 06 · **Date:** 2026-10-20
+
+**What happened:** "Never snapshot a domain controller" is usually stated as an absolute rule. Its technical causes are computer account password divergence with members and USN rollback with several DCs.
+
+**Change:** Checking whether either cause applied showed that a temporary snapshot is safe while DC01 is the only DC and the domain has no members (D-016).
+
+**Takeaway:** Knowing the mechanism behind a rule shows when it applies, and when an exception is safe and how long it stays safe.

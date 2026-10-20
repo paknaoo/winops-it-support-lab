@@ -1,4 +1,4 @@
-﻿# Raw lab evidence - curated manually into evidence/
+# Raw lab evidence - curated manually into evidence/
 evidence-raw/
 
 # OPNsense config exports contain hashes and keys - never commit

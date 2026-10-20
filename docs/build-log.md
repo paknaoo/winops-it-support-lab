@@ -66,7 +66,7 @@ Design rationale is recorded in [decisions.md](decisions.md); unexpected finding
 
 ## Phase 05 — AD DS and DNS
 
-**Date:** 2026-10-17 · **Commit:** _to be added_ · **Evidence:** [phase-05-adds-dns/validation.md](../evidence/phase-05-adds-dns/validation.md)
+**Date:** 2026-10-17 · **Commit:** `444efc8` · **Evidence:** [phase-05-adds-dns/validation.md](../evidence/phase-05-adds-dns/validation.md)
 
 - Took VMware snapshot `DC01-phase04-pre-promotion` with the VM powered off — the last point at which restoring DC01 from a snapshot is safe.
 - Installed the AD DS role and promoted DC01 to the first domain controller of a new forest, `ad.paknaoo.test` (NetBIOS `PAKNAOO`), with integrated DNS and the default Windows 2025 functional levels. The DSRM password was entered through `Read-Host -AsSecureString`.
@@ -78,3 +78,17 @@ Design rationale is recorded in [decisions.md](decisions.md); unexpected finding
 - Validated domain, forest, services, SYSVOL, forward, reverse and SRV lookups, and external resolution.
 - Investigated a `dcdiag` DFSREvent failure; it was caused by events logged during promotion (LL-014). A clean re-run is due at the start of Phase 07.
 - Treated a DSRM password exposed in a failed attempt as compromised and set a new one (LL-013).
+- Removed a host transcript committed to `evidence/` by mistake, amended the phase commit and added `evidence/**/*.txt` to `.gitignore` (LL-016).
+
+## Phase 06 — NTP
+
+**Date:** 2026-10-20 · **Commit:** _to be added_ · **Evidence:** [phase-06-ntp/validation.md](../evidence/phase-06-ntp/validation.md)
+
+- Recorded the starting state: DC01 served its own hardware clock while reporting stratum 1 (LL-017).
+- With DC01 powered off, disabled every VMware time synchronisation event in `DC01.vmx` (**D-015**).
+- Configured DC01 as PDC emulator to sync from three `pool.ntp.org` peers in client mode and marked it as a reliable time source (**D-014**).
+- Validated source, peers, configuration and a clock offset in the tens of milliseconds, and confirmed in the FW01 log that NTP now goes to the pool instead of the Windows default server.
+- Consolidated the two earlier DC01 snapshots, including `DC01-phase04-pre-promotion`, after spotting the delta disk in `DC01.vmx` (LL-018).
+- Took the temporary snapshot `DC01-phase06-temp-pre-join`, to be deleted before the first domain join in Phase 09 (**D-016**, LL-019).
+- Set the session routine: start order FW01 → DC01 → servers → workstations, `w32tm /resync` on DC01 at the start of each session, clean shutdown only.
+- Noted NetBIOS datagram broadcasts (UDP 138) as further input for the Phase 13 policy.

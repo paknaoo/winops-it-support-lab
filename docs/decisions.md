@@ -137,3 +137,33 @@
 **Decision:** IPv6 remains enabled in Windows on DC01. IPv4-only applies at the network level: FW01 has no IPv6 addressing or routing.
 
 **Consequences:** DC01 registers an AAAA record with its link-local address. This record is expected and is not a sign of IPv6 connectivity.
+
+## D-014 - The PDC emulator syncs from pool.ntp.org; all other machines follow the domain hierarchy
+
+**Context:** Kerberos tolerates at most five minutes of clock skew by default, so the domain needs one trusted time source. Before this phase DC01 served its own hardware clock (LL-017).
+
+**Decision:** DC01, as PDC emulator, synchronises from `0.pool.ntp.org`, `1.pool.ntp.org` and `2.pool.ntp.org` in client mode (`0x8`) and is marked as a reliable time source (`/reliable:yes`). All other domain members keep the default domain hierarchy (`NT5DS`) and take their time from DC01.
+
+**Alternatives considered:** FW01 as an internal NTP server for the domain - rejected: the AD time hierarchy starts at the PDC emulator anyway, so this would add a dependency on a firewall service without removing any. A single external peer - rejected: three peers give redundancy and let w32time discard a bad source.
+
+**Consequences:** One time authority for the domain, with an external reference. In Phase 13 outbound NTP to the internet is restricted to DC01 only.
+
+## D-015 - VMware time synchronisation fully disabled in the .vmx file
+
+**Context:** The *Synchronize guest time with host* option disabled in Phase 04 (D-009) only stops periodic synchronisation. VMware Tools still corrects the guest clock on events such as Tools start-up, resume, snapshot restore and disk shrink.
+
+**Decision:** With DC01 powered off, the seven `time.synchronize.*` entries (`continue`, `restore`, `resume.disk`, `shrink`, `tools.startup`, `tools.enable`, `resume.host`) are set to `"FALSE"` in `DC01.vmx`, alongside `tools.syncTime = "FALSE"`.
+
+**Alternatives considered:** Relying on the GUI checkbox alone - rejected: the clock would still be stepped by VMware Tools outside w32time's control.
+
+**Consequences:** DC01's clock is set only by w32time. The Kerberos time-skew incident (INC011) can be simulated reliably, because VMware will not silently correct the clock on the administrator's behalf.
+
+## D-016 - Temporary DC01 snapshot until the first domain join
+
+**Context:** DC01 is not restored from snapshots after promotion (see Architecture → DC01 → Recovery). That rule exists because of two mechanisms: computer account passwords of domain members diverge from what the restored DC holds, and with more than one DC a restore causes USN rollback. Until Phase 09 the domain has no members and only one DC, so neither mechanism applies; a restore would only lose the changes made after the snapshot.
+
+**Decision:** The two earlier DC01 snapshots, including `DC01-phase04-pre-promotion`, were consolidated into the base disk. One new snapshot, `DC01-phase06-temp-pre-join`, was taken with the VM powered off (no memory state) and described as *Temporary safety net. DELETE before first domain join (phase 9)*.
+
+**Alternatives considered:** No snapshot after promotion - rejected for this window only: Phases 06–08 change DNS, time, OUs and DHCP on a DC with no dependants, and a clean rollback point costs nothing until a member exists. Keeping the snapshot after Phase 09 - rejected: from then on a restore would break members' secure channels.
+
+**Consequences:** The snapshot must be deleted before WKS-001 joins the domain; this is tracked as an open item. After that, DC01 is protected only by System State backup (Phase 17). The `vm.genid` entry in `DC01.vmx` shows that the VM exposes a VM-Generation ID, which Windows Server domain controllers use to detect a snapshot restore and apply safeguards against USN rollback; it does not prevent lost changes or computer password divergence.

@@ -1,4 +1,4 @@
-﻿# Phase 00 - Repo scaffold: validation
+# Phase 00 - Repo scaffold: validation
 
 | Check | Command | Expected | Result |
 |---|---|---|---|

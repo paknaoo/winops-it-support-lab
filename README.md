@@ -1,9 +1,47 @@
-﻿# winops-it-support-lab
+# winops-it-support-lab
+
+> **Status: build in progress — Phase 06 of 20 complete.** This README is a placeholder until the build is finished. The [build log](docs/build-log.md) is the current record of progress.
 
 ## Purpose
-## Architecture
-## Key Decisions
-## Case Studies
-## Backup & Recovery Validation
-## Lessons Learned
-## Limitations
+
+A small-business Windows environment built, broken and recovered in a home lab, documented from the perspective of a Windows support engineer or junior sysadmin. The aim is to show not only how the environment is built, but why it is built that way, how faults are investigated and how each result is proven.
+
+The lab is the first of three related repositories using the same environment:
+
+| Repository | Role | Focus |
+|---|---|---|
+| **winops-it-support-lab** (this one) | Windows Support / Junior Sysadmin | Build, troubleshoot and recover |
+| winops-noc-monitoring-lab | NOC Analyst | Monitor, triage and escalate |
+| winops-security-lab | Junior SOC Analyst | Detect and investigate |
+
+## Environment
+
+VMware Workstation Pro on a Windows host. Active Directory domain `ad.paknaoo.test`.
+
+| Segment | Subnet | Purpose |
+|---|---|---|
+| USERS | 10.20.10.0/24 | Workstations |
+| SERVERS | 10.20.20.0/24 | Domain controller and file server |
+| BACKUP | 10.20.30.0/24 | Backup traffic only |
+| MGMT | 10.20.40.0/24 | Management, later monitoring and security tooling |
+
+OPNsense (FW01) routes and filters between all segments. Full details: [architecture](docs/architecture.md).
+
+| Component | State |
+|---|---|
+| FW01 — OPNsense | Built; build-time firewall rules |
+| DC01 — Windows Server 2025 Core | AD DS, DNS and NTP for the domain |
+| FS01, BK01, WKS-001, WKS-002 | Planned |
+
+## How this repository is organised
+
+- [docs/build-log.md](docs/build-log.md) — what was done in each phase, with links to evidence
+- [docs/decisions.md](docs/decisions.md) — design decisions, with the alternatives that were rejected
+- [docs/lessons-learned.md](docs/lessons-learned.md) — what went wrong or surprised, and what changed
+- [docs/architecture.md](docs/architecture.md) — the current design
+- `evidence/` — validation for each phase: check, command, expected and actual result, with output and screenshots
+- `incidents/` — troubleshooting case studies (from Phase 19)
+
+## Planned
+
+Remaining phases cover users, groups and delegation, DHCP with relay, Group Policy, a file server with SMB and NTFS permissions, a restrictive firewall policy, Windows LAPS, backup and recovery validation, audit verification and eleven documented incidents.
