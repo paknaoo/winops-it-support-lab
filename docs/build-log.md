@@ -82,7 +82,7 @@ Design rationale is recorded in [decisions.md](decisions.md); unexpected finding
 
 ## Phase 06 — NTP
 
-**Date:** 2026-10-20 · **Commit:** _to be added_ · **Evidence:** [phase-06-ntp/validation.md](../evidence/phase-06-ntp/validation.md)
+**Date:** 2026-10-20 · **Commit:** `a7e956e` · **Evidence:** [phase-06-ntp/validation.md](../evidence/phase-06-ntp/validation.md)
 
 - Recorded the starting state: DC01 served its own hardware clock while reporting stratum 1 (LL-017).
 - With DC01 powered off, disabled every VMware time synchronisation event in `DC01.vmx` (**D-015**).
@@ -92,3 +92,15 @@ Design rationale is recorded in [decisions.md](decisions.md); unexpected finding
 - Took the temporary snapshot `DC01-phase06-temp-pre-join`, to be deleted before the first domain join in Phase 09 (**D-016**, LL-019).
 - Set the session routine: start order FW01 → DC01 → servers → workstations, `w32tm /resync` on DC01 at the start of each session, clean shutdown only.
 - Noted NetBIOS datagram broadcasts (UDP 138) as further input for the Phase 13 policy.
+
+## Phase 07 — OUs, groups and users
+
+**Date:** 2026-10-22 · **Commit:** _to be added_ · **Evidence:** [phase-07-ou-groups-users/validation.md](../evidence/phase-07-ou-groups-users/validation.md)
+
+- Re-ran `dcdiag /q` on DC01: clean, which closes the Phase 05 DFSREvent check.
+- Wrote and ran [`scripts/07-New-ADStructure.ps1`](../scripts/07-New-ADStructure.ps1) as `PAKNAOO\Administrator` (**D-020**). The script was copied to DC01 through the VMware clipboard and checked for completeness (LL-020).
+- Created the `PAKNAOO` OU tree, 17 OUs, all protected from accidental deletion (**D-017**).
+- Created seven global security groups and the `DG_ALL_STAFF` distribution group; domain local groups follow in Phase 12 (**D-021**).
+- Created 25 standard users across six departments and four `adm-` accounts with no privileged group membership (**D-019**).
+- Created leaver `peter.dunn` in its post-offboarding state: disabled, in Disabled Objects, no group membership.
+- Redirected new computer accounts to the Workstations OU with `redircmp` (**D-018**).

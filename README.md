@@ -1,6 +1,6 @@
 # winops-it-support-lab
 
-> **Status: build in progress — Phase 06 of 20 complete.** This README is a placeholder until the build is finished. The [build log](docs/build-log.md) is the current record of progress.
+> **Status: build in progress — Phase 07 of 20 complete.** This README is a placeholder until the build is finished. The [build log](docs/build-log.md) is the current record of progress.
 
 ## Purpose
 
@@ -30,7 +30,7 @@ OPNsense (FW01) routes and filters between all segments. Full details: [architec
 | Component | State |
 |---|---|
 | FW01 — OPNsense | Built; build-time firewall rules |
-| DC01 — Windows Server 2025 Core | AD DS, DNS and NTP for the domain |
+| DC01 — Windows Server 2025 Core | AD DS, DNS and NTP for the domain; OU structure, groups and 25 users |
 | FS01, BK01, WKS-001, WKS-002 | Planned |
 
 ## How this repository is organised
@@ -44,4 +44,4 @@ OPNsense (FW01) routes and filters between all segments. Full details: [architec
 
 ## Planned
 
-Remaining phases cover users, groups and delegation, DHCP with relay, Group Policy, a file server with SMB and NTFS permissions, a restrictive firewall policy, Windows LAPS, backup and recovery validation, audit verification and eleven documented incidents.
+Remaining phases cover delegation, DHCP with relay, Group Policy, a file server with SMB and NTFS permissions, a restrictive firewall policy, Windows LAPS, backup and recovery validation, audit verification and eleven documented incidents.

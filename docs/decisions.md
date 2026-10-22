@@ -167,3 +167,53 @@
 **Alternatives considered:** No snapshot after promotion - rejected for this window only: Phases 06–08 change DNS, time, OUs and DHCP on a DC with no dependants, and a clean rollback point costs nothing until a member exists. Keeping the snapshot after Phase 09 - rejected: from then on a restore would break members' secure channels.
 
 **Consequences:** The snapshot must be deleted before WKS-001 joins the domain; this is tracked as an open item. After that, DC01 is protected only by System State backup (Phase 17). The `vm.genid` entry in `DC01.vmx` shows that the VM exposes a VM-Generation ID, which Windows Server domain controllers use to detect a snapshot restore and apply safeguards against USN rollback; it does not prevent lost changes or computer password divergence.
+
+## D-017 - A single top-level OU, PAKNAOO, for all company objects
+
+**Context:** A new domain places users in `CN=Users` and computers in `CN=Computers`. These are containers, not OUs: Group Policy cannot be linked to them, and `CN=Users` also holds built-in accounts and groups.
+
+**Decision:** All company objects live under one top-level OU, `OU=PAKNAOO`, with child OUs for Users (one per department), Admin Accounts, Computers (Workstations, Servers), Groups (Security, Distribution), Service Accounts and Disabled Objects. All OUs are protected from accidental deletion.
+
+**Alternatives considered:** OUs named `Users` and `Computers` directly under the domain root - rejected: easily confused with the default containers of the same names. Leaving objects in the default containers - rejected: no GPO targeting and no clean delegation boundary.
+
+**Consequences:** Company-wide GPOs and delegation can be applied once at `OU=PAKNAOO`, and more specific ones at child OUs. Built-in objects stay separate from company objects.
+
+## D-018 - New computers are created in the Workstations OU (redircmp)
+
+**Context:** Computers that join the domain are created in `CN=Computers` by default, where no GPO applies.
+
+**Decision:** The default computer location is redirected with `redircmp` to `OU=Workstations,OU=Computers,OU=PAKNAOO`. Servers are moved to `OU=Servers` when they join (Phase 11).
+
+**Alternatives considered:** Moving each computer after it joins - rejected: until it is moved, a new workstation runs without the workstation baseline and firewall policies.
+
+**Consequences:** A workstation receives the workstation GPOs (Phase 10) from its first boot in the domain. Server joins need one explicit step, which is part of the server build procedure.
+
+## D-019 - Separate adm- accounts with no standing privileges
+
+**Context:** IT staff need administrative rights, but everyday work such as e-mail and browsing exposes the credentials in use.
+
+**Decision:** Each IT user has a standard account and a separate `adm-firstname.lastname` account in `OU=Admin Accounts`. The `adm-` accounts are members of no privileged group. Their rights come from delegation in Phase 14; no one is a standing member of Domain Admins. Until then, build work uses the break-glass `PAKNAOO\Administrator`.
+
+**Alternatives considered:** Adding IT users to Domain Admins - rejected: a stolen everyday credential would give control of the domain. A single shared admin account - rejected: actions could not be traced to a person.
+
+**Consequences:** Admin actions are attributable and limited to what is delegated. Credential theft from a standard account does not give administrative access.
+
+## D-020 - AD objects created by an idempotent script, with passwords entered at run time
+
+**Context:** The OU tree, groups and 30 accounts must be reproducible and reviewable, and the repository must contain no secrets.
+
+**Decision:** [`scripts/07-New-ADStructure.ps1`](../scripts/07-New-ADStructure.ps1) creates the structure. It skips objects that already exist and changes nothing it did not create, checks the 20-character `sAMAccountName` limit, and asks for two initial passwords (one for standard accounts, one for `adm-` accounts) through `Read-Host -AsSecureString`. All accounts must change their password at first logon. The initial passwords are chosen to meet the 14-character policy that Phase 10 introduces.
+
+**Alternatives considered:** Creating objects by hand - rejected: not reproducible and error-prone for 30 accounts. Passwords in the script or a CSV file - rejected: they would end up in the repository.
+
+**Consequences:** The AD structure is documented as code and safe to re-run. Passwords never appear in a file, transcript or console history.
+
+## D-021 - Domain local groups are created with the resources they protect
+
+**Context:** Access follows AGDLP: accounts → global groups → domain local groups → permissions.
+
+**Decision:** Phase 07 creates only the global groups (`GG_*`). The domain local groups (`DL_FS_*_RW` and similar) are created in Phase 12, together with the SMB shares and NTFS permissions they grant access to.
+
+**Alternatives considered:** Creating all groups now - rejected: domain local groups describe specific resources, which do not exist yet.
+
+**Consequences:** Every domain local group is created with a resource and a permission attached, so none sit unused.

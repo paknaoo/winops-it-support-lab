@@ -85,7 +85,59 @@ IPv6 remains enabled in Windows on DC01, as Microsoft does not support disabling
 | NetBIOS name | `PAKNAOO` |
 | Functional level | Windows2025Forest / Windows2025Domain |
 | Domain controllers | DC01 — PDC emulator and schema master (single DC, holds all FSMO roles) |
-| Built-in Administrator | `PAKNAOO\Administrator`, kept as a break-glass account; named admin accounts (`adm-*`) from Phase 07 |
+| Built-in Administrator | `PAKNAOO\Administrator`, kept as a break-glass account; named `adm-` accounts exist from Phase 07, with rights from Phase 14 |
+
+### OU structure
+
+```text
+ad.paknaoo.test
+└── PAKNAOO
+    ├── Users
+    │   ├── Management       2 users
+    │   ├── Finance          4 users
+    │   ├── Sales            6 users
+    │   ├── Operations       6 users
+    │   ├── HR               3 users
+    │   └── IT               4 users
+    ├── Admin Accounts       adm- accounts (D-019)
+    ├── Computers
+    │   ├── Workstations     default for new computers (D-018)
+    │   └── Servers
+    ├── Groups
+    │   ├── Security
+    │   └── Distribution
+    ├── Service Accounts
+    └── Disabled Objects     leavers
+```
+
+All 17 OUs are protected from accidental deletion (D-017). The structure is created by [`scripts/07-New-ADStructure.ps1`](../scripts/07-New-ADStructure.ps1) (D-020).
+
+### Naming conventions
+
+| Object | Convention | Example |
+|---|---|---|
+| User | `firstname.lastname`, UPN `@ad.paknaoo.test` | `fiona.grant` |
+| Admin account | `adm-firstname.lastname` | `adm-sophie.clarke` |
+| Workstation | `WKS-###` | `WKS-001` |
+| Global group | `GG_<DEPARTMENT>` | `GG_FINANCE` |
+| Domain local group | `DL_FS_<share>_<access>` (Phase 12) | `DL_FS_FINANCE_RW` |
+| Distribution group | `DG_<name>` | `DG_ALL_STAFF` |
+
+### Groups and access model
+
+Access follows AGDLP: **A**ccounts → **G**lobal groups → **D**omain **L**ocal groups → **P**ermissions. Domain local groups are created with the resources they protect in Phase 12 (D-021).
+
+| Group | Scope / type | Members |
+|---|---|---|
+| `GG_MANAGEMENT`, `GG_FINANCE`, `GG_SALES`, `GG_OPERATIONS`, `GG_HR`, `GG_IT` | Global, security | Users of each department |
+| `GG_IT_HELPDESK` | Global, security | Help desk role; delegated rights in Phase 14 |
+| `DG_ALL_STAFF` | Universal, distribution | All 25 current staff |
+
+### Account lifecycle
+
+- **Joiner:** account in the department OU, member of `GG_<department>` and `DG_ALL_STAFF`, must change password at first logon.
+- **Admin:** separate `adm-` account in Admin Accounts, no standing privileged group membership (D-019).
+- **Leaver:** account disabled, moved to Disabled Objects and removed from all groups, but not deleted, so its SID and history remain available for audit. `peter.dunn` is created by the Phase 07 script directly in this end state.
 
 ## DNS
 

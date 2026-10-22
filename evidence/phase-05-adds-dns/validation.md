@@ -18,7 +18,7 @@
 | 10 | DC locator record | `Resolve-DnsName _ldap._tcp.dc._msdcs.ad.paknaoo.test -Type SRV` | `dc01.ad.paknaoo.test`, port 389 | PASS |
 | 11 | External resolution through the forwarder | `Resolve-DnsName opnsense.org` | A record returned | PASS |
 | 12 | SYSVOL initialised | `Get-WinEvent -LogName 'DFS Replication'` — [screenshot](screenshots/phase05_dc01_dfsr_events.png) | Event 4602 | PASS |
-| 13 | DC health | `dcdiag /q` | No failed tests | FAIL (explained) — only `DFSREvent`, caused by events logged during promotion; see [analysis](#dcdiag-dfsrevent). Re-run at the start of Phase 07: OPEN |
+| 13 | DC health | `dcdiag /q` | No failed tests | FAIL (explained) on 2026-10-17 — only `DFSREvent`, caused by events logged during promotion; see [analysis](#dcdiag-dfsrevent). PASS on re-run 2026-10-22 |
 
 Checks 2–4 and 8–11 and the `dcdiag` output are in one console [screenshot](screenshots/phase05_dc01_validation_1.png).
 
@@ -48,6 +48,13 @@ The DFSREvent test reports any warning or error in the DFS Replication log from 
 | 13:49:49 | 6018 | Information | Configuration updated in AD — the 6016 warning resolved itself |
 
 **Assessment:** both non-informational events predate a working AD DS, and the 6016 warning is followed by 6018 five minutes later. SYSVOL is initialised and shared (checks 4 and 12). The failure reflects promotion-time events, not a current fault (LL-014). `dcdiag /q` is re-run at the start of Phase 07, when these events are older than 24 hours; a clean result closes check 13.
+
+**Re-run, 2026-10-22:** `dcdiag /q` returned no output, meaning no test failed ([screenshot](../phase-07-ou-groups-users/screenshots/phase07_dc01_dcdiag_clean.png)). The promotion events had left the 24-hour window, which confirms the assessment above.
+
+```text
+PS> dcdiag /q
+PS>
+```
 
 ## Output
 

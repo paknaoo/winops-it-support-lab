@@ -183,3 +183,21 @@ Unexpected findings during the build and troubleshooting, and what changed as a 
 **Change:** Checking whether either cause applied showed that a temporary snapshot is safe while DC01 is the only DC and the domain has no members (D-016).
 
 **Takeaway:** Knowing the mechanism behind a rule shows when it applies, and when an exception is safe and how long it stays safe.
+
+## LL-020 — Moving a script onto Server Core without a shared folder
+
+**Phase:** 07 · **Date:** 2026-10-22
+
+**What happened:** DC01 deliberately has no VMware shared folder. The script still had to be copied onto it.
+
+**Change:** The VMware Tools clipboard works on Server Core, and Notepad is available without Desktop Experience. The script was pasted into Notepad on DC01, and the paste was checked by line count (232) and by the end of the file before running it.
+
+**Takeaway:** When copying code by clipboard, verify that the whole file arrived. A truncated script can still run and fail half-way.
+
+## LL-021 — A property given twice to Sort-Object
+
+**Phase:** 07 · **Date:** 2026-10-22
+
+**What happened:** A validation command, `Sort-Object CanonicalName -Property @{...}`, failed with *"A positional parameter cannot be found"*: the property was given both positionally and through `-Property`. `CanonicalName` is also not returned by `Get-ADOrganizationalUnit` unless requested with `-Properties CanonicalName`.
+
+**Takeaway:** Many AD cmdlets return only a default property set. Request extra properties explicitly, and pass each parameter only once.
