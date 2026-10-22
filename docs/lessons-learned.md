@@ -201,3 +201,29 @@ Unexpected findings during the build and troubleshooting, and what changed as a 
 **What happened:** A validation command, `Sort-Object CanonicalName -Property @{...}`, failed with *"A positional parameter cannot be found"*: the property was given both positionally and through `-Property`. `CanonicalName` is also not returned by `Get-ADOrganizationalUnit` unless requested with `-Properties CanonicalName`.
 
 **Takeaway:** Many AD cmdlets return only a default property set. Request extra properties explicitly, and pass each parameter only once.
+
+## LL-022 — "Apply" on the DHCRelay page meant what it said
+
+**Phase:** 08 · **Date:** 2026-10-22
+
+**What happened:** After the relay was saved its status stayed red, and the page showed *After changing settings, please remember to apply them*. The relay only started after **Apply**. In the firewall rules view (LL-007) the Apply button is always shown and says nothing about pending changes; on this page the message meant a real unapplied change.
+
+**Takeaway:** In OPNsense, judge whether a change is live by the service status, not by the presence of an Apply button.
+
+## LL-023 — Reverse zone names are worth reading, not working out
+
+**Phase:** 08 · **Date:** 2026-10-22
+
+**What happened:** A validation command used `10.10.20.in-addr.arpa` and failed with *zone not found* (WIN32 9601). For 10.20.10.0/24 the reversed octets give `10.20.10.in-addr.arpa`, which reads the same as the network because the three octets are symmetrical.
+
+**Takeaway:** Take reverse zone names from `Get-DnsServerZone` rather than reversing octets mentally.
+
+## LL-024 — DHCP security groups on Server Core are created by hand
+
+**Phase:** 08 · **Date:** 2026-10-22
+
+**What happened:** On Server Core the *DHCP Administrators* and *DHCP Users* groups are not created when the role is installed; on Desktop Experience the Server Manager post-install wizard does it.
+
+**Change:** The groups were created with `netsh dhcp add securitygroups`, followed by a restart of the DHCP service.
+
+**Takeaway:** On Server Core, check what a GUI wizard would have done after a role installation and do it explicitly.

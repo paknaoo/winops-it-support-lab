@@ -95,7 +95,7 @@ Design rationale is recorded in [decisions.md](decisions.md); unexpected finding
 
 ## Phase 07 — OUs, groups and users
 
-**Date:** 2026-10-22 · **Commit:** _to be added_ · **Evidence:** [phase-07-ou-groups-users/validation.md](../evidence/phase-07-ou-groups-users/validation.md)
+**Date:** 2026-10-22 · **Commit:** `ba25127` · **Evidence:** [phase-07-ou-groups-users/validation.md](../evidence/phase-07-ou-groups-users/validation.md)
 
 - Re-ran `dcdiag /q` on DC01: clean, which closes the Phase 05 DFSREvent check.
 - Wrote and ran [`scripts/07-New-ADStructure.ps1`](../scripts/07-New-ADStructure.ps1) as `PAKNAOO\Administrator` (**D-020**). The script was copied to DC01 through the VMware clipboard and checked for completeness (LL-020).
@@ -104,3 +104,14 @@ Design rationale is recorded in [decisions.md](decisions.md); unexpected finding
 - Created 25 standard users across six departments and four `adm-` accounts with no privileged group membership (**D-019**).
 - Created leaver `peter.dunn` in its post-offboarding state: disabled, in Disabled Objects, no group membership.
 - Redirected new computer accounts to the Workstations OU with `redircmp` (**D-018**).
+
+## Phase 08 — DHCP and relay
+
+**Date:** 2026-10-22 · **Commit:** _to be added_ · **Evidence:** [phase-08-dhcp-relay/validation.md](../evidence/phase-08-dhcp-relay/validation.md)
+
+- Installed the DHCP role on DC01, created the DHCP security groups by hand (LL-024) and authorised the server in AD.
+- Created service account `svc-dhcp-dns` in Service Accounts and set it as the DHCP credential for DNS updates; secure dynamic updates confirmed on the forward and USERS reverse zones (**D-023**).
+- Created the USERS scope 10.20.10.100–.199 with an 8-day lease (**D-024**) and options for router 10.20.10.254, DNS 10.20.20.10 and domain `ad.paknaoo.test` (**D-025**).
+- Configured the DHCP relay on FW01 from USERS to DC01; it started only after Apply (**D-022**, LL-022).
+- Validated server, scope, options and relay. Client-side checks (lease, server record, relay traffic, DNS registration) are deferred to the start of Phase 09.
+- Recorded that the Phase 13 policy must allow DHCP between FW01 and DC01.

@@ -154,6 +154,24 @@ Resolution chain: domain members → DC01 (AD-integrated DNS) → Unbound on FW0
 
 External names are sent only to the forwarder 10.20.20.254 (Unbound on FW01); root hints are disabled (D-011).
 
+## DHCP
+
+| Property | Value |
+|---|---|
+| Server | DC01 (10.20.20.10), authorised in AD |
+| Relay | FW01, interface USERS → 10.20.20.10, agent information off (D-022) |
+| Scope | USERS 10.20.10.0/24, range .100–.199, lease 8 days (D-024) |
+| Options | 3 Router 10.20.10.254 · 6 DNS 10.20.20.10 (D-025) · 15 Domain `ad.paknaoo.test` |
+| DNS registration | As `PAKNAOO\svc-dhcp-dns`; zones accept secure updates only (D-023) |
+
+USERS address plan: .1–.99 static and reservations, .100–.199 DHCP, .254 gateway. SERVERS, BACKUP and MGMT use static addresses.
+
+## Service accounts
+
+| Account | OU | Used for | Groups | Notes |
+|---|---|---|---|---|
+| `svc-dhcp-dns` | Service Accounts | DHCP dynamic DNS updates (D-023) | None | Password never expires, cannot be changed by the user; rotated manually together with the DHCP credential |
+
 ## Time
 
 Hierarchy: `pool.ntp.org` (three peers) → DC01, PDC emulator, reliable time source → domain members (`NT5DS`). See D-014.

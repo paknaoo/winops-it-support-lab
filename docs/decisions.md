@@ -217,3 +217,43 @@
 **Alternatives considered:** Creating all groups now - rejected: domain local groups describe specific resources, which do not exist yet.
 
 **Consequences:** Every domain local group is created with a resource and a permission attached, so none sit unused.
+
+## D-022 - DHCP on DC01, reaching USERS through the OPNsense relay
+
+**Context:** Clients in USERS and the DHCP server on DC01 are in different layer 3 segments. DHCP discovery is a broadcast and does not cross a router.
+
+**Decision:** DHCP runs on DC01. FW01 runs a DHCP relay on its USERS interface that forwards client broadcasts to 10.20.20.10 as unicast. FW01 itself serves no DHCP (D-006).
+
+**Alternatives considered:** DHCP on FW01 - rejected: the lab is built to practise Windows DHCP and relay troubleshooting (INC002), and it keeps DHCP, DNS registration and AD on one platform. A DHCP server in USERS - rejected: an extra server for a single segment.
+
+**Consequences:** One DHCP server serves any number of segments through relays. The relay is a dependency: if it stops, clients fall back to APIPA addresses (INC002). The restrictive policy in Phase 13 must allow DHCP (UDP 67) between FW01 and DC01. FW01's own outbound traffic is allowed by default, but DC01's replies are addressed to the relay address in USERS and currently pass only because of the TEMP-BUILD rule on SERVERS.
+
+## D-023 - Dedicated svc-dhcp-dns account for DHCP DNS updates
+
+**Context:** When DHCP runs on a domain controller and no credentials are set, it registers client DNS records as the DC's computer account. The records are then owned by a domain controller, and Microsoft recommends configuring dedicated credentials in this case.
+
+**Decision:** The DHCP server registers records with `PAKNAOO\svc-dhcp-dns`, a standard user in Service Accounts with no group memberships, *password never expires* and *user cannot change password*. Its password was entered through `Read-Host -AsSecureString` and does not appear in any evidence. The forward zone and the USERS reverse zone accept secure dynamic updates only.
+
+**Alternatives considered:** No credentials (the DC's computer account) - rejected for the reason above. A group managed service account - rejected: the DHCP server's DNS credential setting takes a user name and password, not a gMSA.
+
+**Consequences:** DHCP-registered records have a low-privilege owner. The password does not rotate on its own, so changing it is a manual task, done in `Set-DhcpServerDnsCredential` at the same time as on the account.
+
+## D-024 - USERS scope .100–.199 with an 8-day lease
+
+**Context:** USERS holds desktop workstations. Some addresses must stay free for static assignments and reservations.
+
+**Decision:** The scope hands out 10.20.10.100–10.20.10.199 with an 8-day lease, the Windows Server default. 10.20.10.1–.99 are kept for static addresses and reservations; .254 is the gateway.
+
+**Alternatives considered:** A full-range scope with exclusions - rejected: a fixed range is easier to read in logs and incident work. A short lease - rejected: desktops in an office rarely move, and short leases only add renewal traffic.
+
+**Consequences:** 100 addresses for clients, well above the lab's needs. An address outside .100–.199 in USERS is immediately recognisable as static or wrong.
+
+## D-025 - Domain clients use only DC01 for DNS
+
+**Context:** Domain members must find domain controllers through SRV records in the AD-integrated zones.
+
+**Decision:** DHCP option 6 gives clients 10.20.20.10 only. FW01's Unbound is not offered to clients.
+
+**Alternatives considered:** Unbound on FW01 as a secondary DNS server - rejected: Unbound does not hold the AD zones, so a client that switched to it would stop finding the domain controller, causing intermittent logon and Group Policy failures.
+
+**Consequences:** All client lookups go through DC01, which forwards external names to Unbound (D-011). With a single DC there is no DNS redundancy; a second DC would be added to option 6.
