@@ -227,3 +227,61 @@ Unexpected findings during the build and troubleshooting, and what changed as a 
 **Change:** The groups were created with `netsh dhcp add securitygroups`, followed by a restart of the DHCP service.
 
 **Takeaway:** On Server Core, check what a GUI wizard would have done after a role installation and do it explicitly.
+
+## LL-025 — A source restriction blocked DHCP
+
+**Phase:** 09 · **Date:** 2026-10-25
+
+**What happened:** The first client in USERS got an APIPA address. Its DHCP requests, sent from 0.0.0.0, were dropped by the default deny because the only pass rule on USERS allowed sources in USERS net (INC002).
+
+**Change:** A narrow, permanent DHCP rule was added above the TEMP-BUILD rule (D-026).
+
+**Takeaway:** Rule design has to account for protocols that run before a host has an address. Logging the build-time rules from Phase 03 made the cause visible on a single screen.
+
+## LL-026 — A lease "obtained" in 1890
+
+**Phase:** 09 · **Date:** 2026-10-25
+
+**What happened:** During Windows setup, `ipconfig /all` showed *Lease Obtained: Thursday, September 18, 1890*. The same lease on DC01 had correct dates.
+
+**Change:** After the time zone was set to UK time and the lease was renewed, the dates were correct.
+
+**Takeaway:** At that point the workstation's clock and time zone were not yet set (default Pacific time, host synchronisation off). A wrong date on the client is a client clock problem until the server's records say otherwise.
+
+## LL-027 — Commands run in the wrong VM console
+
+**Phase:** 09 · **Date:** 2026-10-25
+
+**What happened:** With several VM consoles open, a block of commands meant for WKS-001 was run on DC01. It was recognisable only afterwards, from the SConfig warning at the top of the window. It created a transcript with a misleading name on DC01, and the Phase 05 transcript was deleted there through a session to itself; a cleaned copy already existed on WKS-001.
+
+**Change:** The first command in every window is now `hostname`. From Phase 09, work runs from one window on WKS-001, and remote sessions show the `[dc01]:` prefix.
+
+**Takeaway:** With several consoles open, confirm where you are before running anything that changes state.
+
+## LL-028 — Variables do not carry over between PowerShell windows
+
+**Phase:** 09 · **Date:** 2026-10-25
+
+**What happened:** `Invoke-Command $s { … }` in a new window, where `$s` was empty, failed with *Cannot validate argument on parameter 'ScriptBlock'. The argument is null*. With positional binding, the null session value had been bound to `-ScriptBlock`, so the error named the wrong parameter.
+
+**Change:** Commands now use named parameters: `Invoke-Command -Session $s -ScriptBlock { … }`.
+
+**Takeaway:** Named parameters make errors point at the real problem. Each PowerShell window has its own variables.
+
+## LL-029 — A secret lives in more than one place
+
+**Phase:** 09 · **Date:** 2026-10-25
+
+**What happened:** The exposed DSRM string from Phase 05 (LL-013) was in the DC01 transcript and also in the PSReadLine history file, `ConsoleHost_history.txt`, which records every command typed.
+
+**Change:** Both were deleted on DC01. The copy of the transcript was cleaned by hand in Notepad on WKS-001 while the WKS-001 transcript was paused, so the string could not be recorded again. A search confirmed that only the `-Prompt "DSRM password"` label remains.
+
+**Takeaway:** When a secret is exposed in a shell, check the transcript, the command history, screenshots and any copies, and make sure the clean-up itself is not being recorded.
+
+## LL-030 — Minor findings from the workstation build
+
+**Phase:** 09 · **Date:** 2026-10-25
+
+- RSAT features install one after another from Windows Update. A partial *Installed* list during installation is not an error.
+- PowerShell 5.1 does not rename a file when only the letter case changes (`Phase05_…` → `phase05_…`); renaming through an intermediate name works.
+- The `.vmx` file of an encrypted VM contains key material and must never be added to evidence (D-027).

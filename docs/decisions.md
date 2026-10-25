@@ -257,3 +257,61 @@
 **Alternatives considered:** Unbound on FW01 as a secondary DNS server - rejected: Unbound does not hold the AD zones, so a client that switched to it would stop finding the domain controller, causing intermittent logon and Group Policy failures.
 
 **Consequences:** All client lookups go through DC01, which forwards external names to Unbound (D-011). With a single DC there is no DNS redundancy; a second DC would be added to option 6.
+
+## D-016 update (Phase 09) - Temporary DC01 snapshot deleted before the first join
+
+**Context:** D-016 allowed one temporary DC01 snapshot only until a computer joined the domain.
+
+**Decision:** `DC01-phase06-temp-pre-join` was deleted before WKS-001 joined. Snapshot Manager is empty and `DC01.vmx` points at the base disk `DC01.vmdk`.
+
+**Consequences:** From the first join onwards, DC01 is protected only by System State backup (Phase 17).
+
+## D-026 - Permanent DHCP rule on USERS (UDP 68 → 67, any source)
+
+**Context:** The USERS pass rules allow only sources in USERS net, so that spoofed sources are dropped (D-007). A client without an address sends DHCP requests from 0.0.0.0, which that rule does not match; this blocked the first client (INC002).
+
+**Decision:** A rule on USERS, above the TEMP-BUILD rule, passes IPv4 UDP from any source port 68 to any destination port 67, with logging. It is the only exception to the source restriction on USERS and is not temporary: it stays in the Phase 13 policy.
+
+**Alternatives considered:** Removing the source restriction from USERS rules - rejected: it would admit spoofed traffic for every protocol to fix one. Static addresses for clients - rejected: it defeats the purpose of DHCP and the relay (D-022).
+
+**Consequences:** Clients without an address can reach the relay; the exception covers DHCP ports only and every match is logged. Lease renewals are sent by unicast from the client's own address directly to 10.20.20.10:67; the Phase 13 policy must allow that flow as well.
+
+## D-027 - vTPM with partial VM encryption for Windows 11
+
+**Context:** Windows 11 requires TPM 2.0. In VMware Workstation a virtual TPM requires the VM to be encrypted.
+
+**Decision:** WKS-001 has a vTPM with *partial* encryption (`encryptionType = "partial"`): only the files the TPM needs are encrypted, not the whole VM. The encryption password is stored offline.
+
+**Alternatives considered:** Full VM encryption - rejected: a performance cost on every disk operation, with no benefit in a lab. Bypassing the Windows 11 TPM check - rejected: an unsupported configuration that would not represent a real company workstation.
+
+**Consequences:** WKS-001 meets the Windows 11 requirements with minimal overhead. `WKS-001.vmx` contains key material (`encryption.keySafe`, `encryption.data`, vTPM certificates) and is never added to the evidence.
+
+## D-028 - Local wksadmin account instead of the built-in Administrator or a Microsoft account
+
+**Context:** Windows 11 setup steers towards a Microsoft account. A company workstation needs a local administrator for recovery when the domain is unavailable.
+
+**Decision:** During setup a local account, `wksadmin`, was created through *Domain join instead*. No Microsoft account is linked, and all privacy options were turned off.
+
+**Alternatives considered:** A Microsoft account - rejected: a company device must not be tied to a personal cloud identity. The built-in Administrator - rejected: a well-known account name is the first target of password guessing.
+
+**Consequences:** Each workstation has one local administrator with a non-default name. Its password will be managed by Windows LAPS from Phase 14.
+
+## D-029 - Domain join with the break-glass account during the build
+
+**Context:** Joining a computer requires rights to create a computer account in AD. Delegation is set up in Phase 14.
+
+**Decision:** WKS-001 was joined with `PAKNAOO\Administrator`, entered through `Get-Credential`. `ms-DS-MachineAccountQuota` is left at its default of 10 for now.
+
+**Alternatives considered:** Delegating join rights now - rejected: delegation is designed as one piece of work in Phase 14, together with the help desk rights.
+
+**Consequences:** The default quota lets any domain user join up to 10 computers. Phase 14 restricts the quota and delegates join rights explicitly.
+
+## D-030 - WKS-001 as the only evidence collection point; Shared Folder for exchange only
+
+**Context:** Evidence comes from several VMs, and the plan forbids repository content or GitHub credentials inside the lab. Shared folders on servers would open a channel between the host and production-like systems.
+
+**Decision:** All evidence is gathered on WKS-001 in `C:\Evidence`. Server transcripts are pulled over WinRM with `Copy-Item -FromSession`, not through shares on the servers. A VMware Shared Folder exists on WKS-001 only, in the *Enabled until next power off or suspend* mode, pointing at a host folder outside the repository (`D:\LabExchange\winops`) and not mapped as a network drive. Files move host-side from that folder into `evidence-raw/`, and only selected material into `evidence/`.
+
+**Alternatives considered:** Shared Folders on every VM - rejected: an open host–VM channel on servers. Mounting the repository in a VM - rejected: lab systems would have write access to the repository.
+
+**Consequences:** One path for evidence, easy to audit. The share disappears when WKS-001 powers off, so in repository 3 no host channel is left open while attacks are simulated.

@@ -107,7 +107,7 @@ Design rationale is recorded in [decisions.md](decisions.md); unexpected finding
 
 ## Phase 08 — DHCP and relay
 
-**Date:** 2026-10-22 · **Commit:** _to be added_ · **Evidence:** [phase-08-dhcp-relay/validation.md](../evidence/phase-08-dhcp-relay/validation.md)
+**Date:** 2026-10-22 · **Commit:** `eeab38d` · **Evidence:** [phase-08-dhcp-relay/validation.md](../evidence/phase-08-dhcp-relay/validation.md)
 
 - Installed the DHCP role on DC01, created the DHCP security groups by hand (LL-024) and authorised the server in AD.
 - Created service account `svc-dhcp-dns` in Service Accounts and set it as the DHCP credential for DNS updates; secure dynamic updates confirmed on the forward and USERS reverse zones (**D-023**).
@@ -115,3 +115,17 @@ Design rationale is recorded in [decisions.md](decisions.md); unexpected finding
 - Configured the DHCP relay on FW01 from USERS to DC01; it started only after Apply (**D-022**, LL-022).
 - Validated server, scope, options and relay. Client-side checks (lease, server record, relay traffic, DNS registration) are deferred to the start of Phase 09.
 - Recorded that the Phase 13 policy must allow DHCP between FW01 and DC01.
+
+## Phase 09 — WKS-001, domain join and RSAT
+
+**Date:** 2026-10-25 · **Commit:** _to be added_ · **Evidence:** [phase-09-wks001-domain-join/validation.md](../evidence/phase-09-wks001-domain-join/validation.md) · **Incident:** [INC002](../incidents/INC002-apipa-dhcp-relay.md)
+
+- Deleted the temporary DC01 snapshot before the first domain join, as D-016 required.
+- Built WKS-001: Windows 11 Enterprise Evaluation, UEFI with Secure Boot, vTPM with partial encryption (**D-027**), 4 GB RAM, 2 vCPU, 64 GB thin NVMe disk, Intel 82574L adapter on `winops-users`; sound and printer removed, USB controller kept for input devices. VMware time synchronisation disabled as on DC01.
+- Completed setup with the local account `wksadmin` and no Microsoft account (**D-028**); installed VMware Tools, set UK time zone, applied updates and renamed the computer to WKS-001.
+- Hit a real fault: the first client got an APIPA address because the firewall dropped DHCP requests from 0.0.0.0. Fixed with a permanent DHCP rule on USERS (**D-026**); documented as INC002 (LL-025, LL-026).
+- Joined WKS-001 to `ad.paknaoo.test` with the break-glass account (**D-029**); it landed in the Workstations OU, takes its time from DC01 and registered A and PTR records.
+- Installed RSAT for AD DS, DNS, DHCP and Group Policy and confirmed remote management of DC01 over WinRM.
+- Set up WKS-001 as the single evidence collection point, with server transcripts pulled over WinRM and a temporary Shared Folder to the host (**D-030**).
+- Removed the exposed Phase 05 DSRM string from the DC01 transcript and PowerShell history, and cleaned the copy (LL-029).
+- Closed the deferred checks of Phase 03 (USERS ↔ SERVERS) and Phase 08 (DHCP end to end).

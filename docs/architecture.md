@@ -50,6 +50,7 @@ The current rules are temporary and exist only to allow the lab to be built (D-0
 | Interface | Rules | Until |
 |---|---|---|
 | MGMT | Default LAN allow rule (and anti-lockout) | Phase 13 |
+| USERS | `DHCP: client requests to relay` — pass UDP any:68 → any:67, logged (permanent, D-026) | — |
 | USERS | `TEMP-BUILD:` pass, source USERS net → any, logged | Phase 13 |
 | SERVERS | `TEMP-BUILD:` pass, source SERVERS net → any, logged | Phase 13 |
 | BACKUP | None — default block | Phase 16 |
@@ -75,7 +76,39 @@ The e1000e adapter was chosen because Windows Setup includes its driver; vmxnet3
 
 IPv6 remains enabled in Windows on DC01, as Microsoft does not support disabling it on domain controllers. The lab is IPv4-only at the network level (D-004).
 
-**Recovery:** DC01 is not restored from VMware snapshots once the domain has members. A snapshot restore rolls the AD database back in time: every change since the snapshot is lost, including computer account password changes, which breaks the secure channel of domain members; with more than one DC it also causes USN rollback. Until the first domain join in Phase 09 a single temporary snapshot, `DC01-phase06-temp-pre-join`, is kept as a safety net (D-016); it is deleted before WKS-001 joins. From then on DC01 is protected by System State backup (Phase 17).
+**Recovery:** DC01 is not restored from VMware snapshots. A snapshot restore rolls the AD database back in time: every change since the snapshot is lost, including computer account password changes, which breaks the secure channel of domain members; with more than one DC it also causes USN rollback. The temporary snapshot allowed by D-016 was deleted before the first domain join in Phase 09. DC01 is protected by System State backup from Phase 17.
+
+## WKS-001 — administration workstation
+
+| Property | Value |
+|---|---|
+| Hostname | `WKS-001.ad.paknaoo.test`, in `OU=Workstations` |
+| OS | Windows 11 Enterprise Evaluation |
+| Resources | 4 GB RAM, 2 vCPU, 64 GB thin NVMe disk, UEFI with Secure Boot, vTPM with partial encryption (D-027) |
+| Network | Intel 82574L on `winops-users`, MAC 00:50:56:3A:15:9C; DHCP, currently 10.20.10.100 |
+| Local administrator | `wksadmin` (D-028); password managed by Windows LAPS from Phase 14 |
+| Time | From DC01 through the domain hierarchy; VMware time synchronisation disabled |
+| Tools | RSAT: AD DS, DNS, DHCP, Group Policy; PowerShell Remoting to the servers |
+| Role | Administration workstation and the single evidence collection point (D-030) |
+
+## Evidence flow
+
+```text
+DC01, other servers ──WinRM (Copy-Item -FromSession)──▶ WKS-001  C:\Evidence
+                                                          │
+                                       VMware Shared Folder (WKS-001 only,
+                                       enabled until next power off)
+                                                          ▼
+                                     host  D:\LabExchange\winops  (outside the repository)
+                                                          │  manual copy
+                                                          ▼
+                                     repository  evidence-raw/   (git-ignored)
+                                                          │  selection and sanitisation
+                                                          ▼
+                                     repository  evidence/       (committed)
+```
+
+Raw transcripts never enter `evidence/`; only trimmed output with shortened prompts does. `evidence/**/*.txt` is git-ignored as a safeguard (LL-016).
 
 ## Active Directory
 
@@ -183,6 +216,21 @@ VMware does not set the time of DC01 at all (D-015).
 - Start order: FW01 → DC01 → other servers → workstations.
 - At the start of each session: `w32tm /resync` on DC01.
 - Shut down cleanly (`Stop-Computer`); never suspend a VM.
+
+## Inputs for the Phase 13 firewall policy
+
+Flows observed or required during the build, collected for the restrictive policy that replaces the TEMP-BUILD rules.
+
+| From | To | Flow | Source |
+|---|---|---|---|
+| USERS (unaddressed clients) | relay on FW01 | DHCP UDP 68 → 67 — already a permanent rule | D-026, INC002 |
+| USERS clients | DC01 | DHCP renewals by unicast, UDP 68 → 10.20.20.10:67 | D-026 |
+| FW01 (relay) ↔ DC01 | | DHCP UDP 67; DC01's replies to the relay address in USERS | D-022 |
+| USERS clients | DC01 | DNS 53, Kerberos 88, LDAP 389, SMB 445, RPC 135 and the dynamic RPC range, NTP 123 | Phase 09 |
+| WKS-001 only | SERVERS | WinRM TCP 5985 | D-030 |
+| DC01 only | internet | NTP UDP 123 | D-014 |
+| DC01 | FW01 | DNS to Unbound | D-011 |
+| DC01 | broadcast / FW01 | NetBIOS UDP 137 and 138 — to be assessed | Phase 04, Phase 06 |
 
 ## Known gaps
 

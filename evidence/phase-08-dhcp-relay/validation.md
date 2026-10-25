@@ -25,14 +25,16 @@ Checks 1–7 are shown in one console [screenshot](screenshots/phase08_dc01_dhcp
 
 ## Deferred checks
 
-Closed at the start of Phase 09, when WKS-001 exists in USERS.
+Closed on 2026-10-25 in Phase 09 with WKS-001. The first lease attempt failed because the firewall blocked the client's DHCP request; see [INC002](../../incidents/INC002-apipa-dhcp-relay.md).
 
 | # | Check | Command | Expected | Status |
 |---|---|---|---|---|
-| D1 | Client receives a lease through the relay | WKS-001: `ipconfig /all` | Address in .100–.199, gateway 10.20.10.254, DNS 10.20.20.10, suffix `ad.paknaoo.test`, DHCP server 10.20.20.10 | OPEN |
-| D2 | Lease recorded on the server | DC01: `Get-DhcpServerv4Lease -ScopeId 10.20.10.0` | Lease for WKS-001 | OPEN |
-| D3 | Relay traffic through FW01 | FW01 → Firewall → Log Files → Live View | DHCP (UDP 67) between FW01 and DC01 | OPEN |
-| D4 | Client registered in DNS | `Resolve-DnsName wks-001.ad.paknaoo.test` and its PTR | A and PTR records | OPEN |
+| D1 | Client receives a lease through the relay | WKS-001: `ipconfig /all` | Address in .100–.199, gateway 10.20.10.254, DNS 10.20.20.10, suffix `ad.paknaoo.test`, DHCP server 10.20.20.10 | PASS — 10.20.10.100 ([screenshot](../phase-09-wks001-domain-join/screenshots/phase09_wks001_prejoin_checks.png)) |
+| D2 | Lease recorded on the server | DC01: `Get-DhcpServerv4Lease -ScopeId 10.20.10.0` | Lease for WKS-001 | PASS — 10.20.10.100, client ID 00-50-56-3a-15-9c, Active ([screenshot](../phase-09-wks001-domain-join/screenshots/phase09_dc01_dhcp_lease.png)) |
+| D3 | Relay forwards to DC01 | Lease from D2 | The scope is in a different segment from DC01, so a lease can only be issued through the relay | PASS — functional (see note) |
+| D4 | Client registered in DNS | `Resolve-DnsName wks-001.ad.paknaoo.test` and its PTR | A and PTR records | PASS — A 10.20.10.100, PTR `WKS-001.ad.paknaoo.test` ([screenshot](../phase-09-wks001-domain-join/screenshots/phase09_wks001_domain_join.png)) |
+
+**Note on D3:** the check was planned as a log entry for the relay leg (FW01 → 10.20.20.10, UDP 67). The relay was confirmed in the Live View during the build, but that entry was not captured in a screenshot. The check is closed on functional evidence: DC01 has no interface in USERS, so it can only issue a lease from the USERS scope when a relay forwards the request with the USERS gateway address.
 
 ## Output
 
