@@ -285,3 +285,79 @@ Unexpected findings during the build and troubleshooting, and what changed as a 
 - RSAT features install one after another from Windows Update. A partial *Installed* list during installation is not an error.
 - PowerShell 5.1 does not rename a file when only the letter case changes (`Phase05_…` → `phase05_…`); renaming through an intermediate name works.
 - The `.vmx` file of an encrypted VM contains key material and must never be added to evidence (D-027).
+
+## LL-031 — A setting made in the editor is not necessarily saved in the GPO
+
+**Phase:** 10 · **Date:** 2026-10-27
+
+**What happened:** Validation found two gaps in settings believed to be done: *Audit User Account Management* was missing from GPO-Audit-Policy, so events 4720 and 4740 (needed for INC001) would never have been written; and dropped-packet logging was set only on the Domain profile of GPO-WKS-Firewall, not Private and Public.
+
+**Change:** Both were added and checked again in the effective configuration.
+
+**Takeaway:** `Get-GPOReport` shows only what is actually configured. Check the report and the effective state, not the memory of having clicked through the editor.
+
+## LL-032 — A policy value in the registry is not the same as a working setting
+
+**Phase:** 10 · **Date:** 2026-10-27
+
+**What happened:** The Security log size and PowerShell Script Block Logging were present in the policy registry soon after `gpupdate`, but took effect only later: the Event Log service reads the size when it starts, and PowerShell reads the logging setting when a session starts.
+
+**Change:** Each was proven by its effect — WKS-001's Security log grew past the old 20 MB limit, and event 4104 appeared with the same timestamp as `Get-Date` in a new session — not by the value alone.
+
+**Takeaway:** Prove a setting by what it does. A value in the registry shows that policy was delivered, not that the component has picked it up.
+
+## LL-033 — Different tools report different layers of configuration
+
+**Phase:** 10 · **Date:** 2026-10-27
+
+**What happened:** `Get-WinEvent -ListLog Security` showed the channel's current size while the policy registry already held the new value. `netsh advfirewall show <profile>` without a store shows the local store, not the effective configuration.
+
+**Takeaway:** For GPO-managed firewall settings use `Get-NetFirewallProfile -PolicyStore ActiveStore` and `Get-NetFirewallRule -PolicyStore ActiveStore`. Know which layer — policy, local or effective — a tool is reporting.
+
+## LL-034 — A false negative caused by a missing route
+
+**Phase:** 10 · **Date:** 2026-10-28
+
+**What happened:** The first host-to-DC01 test on port 5985 returned False, but it had gone out through the host's Wi-Fi adapter and home network address: the host had no route to 10.20.20.0/24. The result said nothing about the firewall rule.
+
+**Change:** A temporary route through MGMT was added (D-038), and the test was repeated before and after the GPO.
+
+**Takeaway:** Read a network test result together with `InterfaceAlias` and `SourceAddress`. A negative test only counts if the packet took the intended path.
+
+## LL-035 — Time-boxing a diagnosis
+
+**Phase:** 10 · **Date:** 2026-10-27
+
+**What happened:** WKS-001 writes nothing to `pfirewall.log`, although the effective configuration, active profile and folder permissions are correct. Two attempts to fix it failed.
+
+**Change:** The issue was recorded as open with what was ruled out, and the control itself was proven from another source (WFP event 5152).
+
+**Takeaway:** A security control and the evidence of that control are separate things. When one source of evidence fails, prove the control another way and come back to the log with a fresh angle.
+
+## LL-036 — auditpol over Invoke-Command with a list of categories
+
+**Phase:** 10 · **Date:** 2026-10-27
+
+**What happened:** `auditpol /get /category:"Account Logon","Logon/Logoff","Account Management"` worked locally but failed remotely through `Invoke-Command` with *Error 0x00000057 — The parameter is incorrect*.
+
+**Change:** Remotely, `auditpol /get /category:*` was used.
+
+**Takeaway:** Quoting for native commands changes when they run inside a remote script block. Prefer arguments without nested quotes in remote calls.
+
+## LL-037 — A wide Block rule gives narrow access
+
+**Phase:** 10 · **Date:** 2026-10-28
+
+**What happened:** Restricting WinRM with an Allow rule for one address would have changed nothing, because the built-in local rule already allows any address and GPO rules are added to local rules.
+
+**Change:** The restriction was built as a Block rule covering every IPv4 address except WKS-001 (D-035).
+
+**Takeaway:** When local and GPO firewall rules combine, a GPO Allow cannot narrow a local Allow, but a Block overrides it. Know the precedence before designing the rule.
+
+## LL-038 — A per-session Shared Folder has to be enabled every session
+
+**Phase:** 10 · **Date:** 2026-10-28
+
+**What happened:** The Shared Folder on WKS-001 is set to *Enabled until next power off or suspend* (D-030). In a new session, copying evidence to it failed with the misleading *The filename, directory name, or volume label syntax is incorrect*.
+
+**Takeaway:** That error means the share is not enabled. This is the intended behaviour; enable the share in the VM settings at the start of an evidence transfer.

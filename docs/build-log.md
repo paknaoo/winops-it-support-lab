@@ -118,7 +118,7 @@ Design rationale is recorded in [decisions.md](decisions.md); unexpected finding
 
 ## Phase 09 — WKS-001, domain join and RSAT
 
-**Date:** 2026-10-25 · **Commit:** _to be added_ · **Evidence:** [phase-09-wks001-domain-join/validation.md](../evidence/phase-09-wks001-domain-join/validation.md) · **Incident:** [INC002](../incidents/INC002-apipa-dhcp-relay.md)
+**Date:** 2026-10-25 · **Commit:** `5cc04fa` · **Evidence:** [phase-09-wks001-domain-join/validation.md](../evidence/phase-09-wks001-domain-join/validation.md) · **Incident:** [INC002](../incidents/INC002-apipa-dhcp-relay.md)
 
 - Deleted the temporary DC01 snapshot before the first domain join, as D-016 required.
 - Built WKS-001: Windows 11 Enterprise Evaluation, UEFI with Secure Boot, vTPM with partial encryption (**D-027**), 4 GB RAM, 2 vCPU, 64 GB thin NVMe disk, Intel 82574L adapter on `winops-users`; sound and printer removed, USB controller kept for input devices. VMware time synchronisation disabled as on DC01.
@@ -129,3 +129,27 @@ Design rationale is recorded in [decisions.md](decisions.md); unexpected finding
 - Set up WKS-001 as the single evidence collection point, with server transcripts pulled over WinRM and a temporary Shared Folder to the host (**D-030**).
 - Removed the exposed Phase 05 DSRM string from the DC01 transcript and PowerShell history, and cleaned the copy (LL-029).
 - Closed the deferred checks of Phase 03 (USERS ↔ SERVERS) and Phase 08 (DHCP end to end).
+
+## Phase 10 — Group Policy
+
+**Dates:** 2026-10-27 and 2026-10-28 · **Commit:** _to be added_ · **Evidence:** [phase-10-gpo/validation.md](../evidence/phase-10-gpo/validation.md)
+
+From this phase all work runs from WKS-001, with DC01 managed over WinRM.
+
+**Session 1 — 2026-10-27**
+
+- Reserved 10.20.10.100 for WKS-001 in DHCP, because the WinRM restriction depends on that address.
+- Created the ADMX Central Store in SYSVOL from WKS-001's templates.
+- Set the password and lockout policy in the Default Domain Policy: 14 characters, complexity, no expiry, history 24, lockout after 5 attempts for 15 minutes (**D-032**).
+- Created GPO-Audit-Policy at the domain root with advanced audit, process command lines, Script Block Logging and a 256 MB Security log (**D-033**); validated with real events for a failed logon, an account lifecycle, process creation and PowerShell.
+- Created GPO-WKS-Security-Baseline with ten hardening settings and Windows Update (**D-034**); all ten verified on WKS-001.
+- Created GPO-WKS-Firewall: all profiles on, inbound Block, drop logging, ICMP from the lab (**D-036**). Proved inbound blocking with WFP 5152 events; the drop log stays empty (open issue).
+- Created GPO-USR-Screen-Lock on the Users OU (**D-037**) and checked it as a standard user.
+- Found and fixed two settings missing from GPOs during validation (LL-031).
+- GPOs were created and linked with PowerShell; security settings were edited in GPMC (**D-031**).
+
+**Session 2 — 2026-10-28**
+
+- Created GPO-SRV-WinRM-Restriction (**D-035**), linked it to the Servers OU, checked the report, then linked it to the Domain Controllers OU.
+- Proved the restriction from both sides: WKS-001 still manages DC01; the host on MGMT can ping DC01 but no longer reach port 5985. The host used a temporary route for the test (**D-038**, LL-034).
+- Confirmed the applied GPOs on WKS-001 and DC01, exported a report of all seven GPOs and backed them up (backup kept out of the repository).

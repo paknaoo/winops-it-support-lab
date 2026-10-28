@@ -85,11 +85,12 @@ IPv6 remains enabled in Windows on DC01, as Microsoft does not support disabling
 | Hostname | `WKS-001.ad.paknaoo.test`, in `OU=Workstations` |
 | OS | Windows 11 Enterprise Evaluation |
 | Resources | 4 GB RAM, 2 vCPU, 64 GB thin NVMe disk, UEFI with Secure Boot, vTPM with partial encryption (D-027) |
-| Network | Intel 82574L on `winops-users`, MAC 00:50:56:3A:15:9C; DHCP, currently 10.20.10.100 |
+| Network | Intel 82574L on `winops-users`, MAC 00:50:56:3A:15:9C; DHCP reservation 10.20.10.100 |
 | Local administrator | `wksadmin` (D-028); password managed by Windows LAPS from Phase 14 |
 | Time | From DC01 through the domain hierarchy; VMware time synchronisation disabled |
 | Tools | RSAT: AD DS, DNS, DHCP, Group Policy; PowerShell Remoting to the servers |
-| Role | Administration workstation and the single evidence collection point (D-030) |
+| Role | Administration workstation and the single evidence collection point (D-030); the only source allowed to use WinRM on servers (D-035) |
+| Firewall | GPO-WKS-Firewall: all profiles on, inbound Block, ICMP from 10.20.0.0/16 (D-036) |
 
 ## Evidence flow
 
@@ -172,6 +173,38 @@ Access follows AGDLP: **A**ccounts → **G**lobal groups → **D**omain **L**oca
 - **Admin:** separate `adm-` account in Admin Accounts, no standing privileged group membership (D-019).
 - **Leaver:** account disabled, moved to Disabled Objects and removed from all groups, but not deleted, so its SID and history remain available for audit. `peter.dunn` is created by the Phase 07 script directly in this end state.
 
+## Group Policy
+
+GPOs are created and linked with PowerShell; settings the GroupPolicy module cannot write are edited in GPMC (D-031). ADMX templates come from the Central Store in SYSVOL. The full configuration is in the [Phase 10 GPO report](../evidence/phase-10-gpo/reports/phase10_gpo_all.html).
+
+| GPO | Linked to | Purpose |
+|---|---|---|
+| Default Domain Policy | Domain root | Password and lockout policy (D-032) |
+| GPO-Audit-Policy | Domain root | Advanced audit, process command lines, Script Block Logging, 256 MB Security log (D-033) |
+| Default Domain Controllers Policy | Domain Controllers | Unchanged |
+| GPO-SRV-WinRM-Restriction | Servers, Domain Controllers | WinRM (TCP 5985/5986) blocked from every address except WKS-001 (D-035) |
+| GPO-WKS-Security-Baseline | Workstations | Ten hardening settings and Windows Update (D-034) |
+| GPO-WKS-Firewall | Workstations | Firewall profiles, drop logging, lab ICMP (D-036) |
+| GPO-USR-Screen-Lock | Users | Password-protected screen saver after 600 s, not changeable (D-037) |
+
+Planned: GPO-USR-Drive-Mappings with the file server in Phase 12.
+
+### Password and lockout policy
+
+| Setting | Value |
+|---|---|
+| Minimum length | 14 characters, complexity on |
+| Maximum age | None — no periodic expiry (NCSC guidance) |
+| Minimum age / history | 1 day / 24 passwords |
+| Lockout | 5 failed attempts → locked for 15 minutes; counter resets after 15 minutes; built-in Administrator included |
+
+### Remote management access
+
+| Layer | Control | State |
+|---|---|---|
+| Host firewall on servers and DC | GPO-SRV-WinRM-Restriction: Block 5985/5986 except from 10.20.10.100 | In place (Phase 10) |
+| Network | OPNsense: WinRM to SERVERS only from WKS-001 | Planned (Phase 13) |
+
 ## DNS
 
 Resolution chain: domain members → DC01 (AD-integrated DNS) → Unbound on FW01 (recursive) → root servers.
@@ -196,6 +229,8 @@ External names are sent only to the forwarder 10.20.20.254 (Unbound on FW01); ro
 | Scope | USERS 10.20.10.0/24, range .100–.199, lease 8 days (D-024) |
 | Options | 3 Router 10.20.10.254 · 6 DNS 10.20.20.10 (D-025) · 15 Domain `ad.paknaoo.test` |
 | DNS registration | As `PAKNAOO\svc-dhcp-dns`; zones accept secure updates only (D-023) |
+
+Reservation: 10.20.10.100 for WKS-001 (MAC 00-50-56-3a-15-9c), because the WinRM restriction depends on that address (D-035).
 
 USERS address plan: .1–.99 static and reservations, .100–.199 DHCP, .254 gateway. SERVERS, BACKUP and MGMT use static addresses.
 
@@ -227,7 +262,8 @@ Flows observed or required during the build, collected for the restrictive polic
 | USERS clients | DC01 | DHCP renewals by unicast, UDP 68 → 10.20.20.10:67 | D-026 |
 | FW01 (relay) ↔ DC01 | | DHCP UDP 67; DC01's replies to the relay address in USERS | D-022 |
 | USERS clients | DC01 | DNS 53, Kerberos 88, LDAP 389, SMB 445, RPC 135 and the dynamic RPC range, NTP 123 | Phase 09 |
-| WKS-001 only | SERVERS | WinRM TCP 5985 | D-030 |
+| WKS-001 only | SERVERS | WinRM TCP 5985 — already enforced on the hosts by GPO | D-030, D-035 |
+| SERVERS (and MGMT for monitoring) | USERS workstations | ICMP echo — allowed by the workstation firewall from 10.20.0.0/16 | D-036 |
 | DC01 only | internet | NTP UDP 123 | D-014 |
 | DC01 | FW01 | DNS to Unbound | D-011 |
 | DC01 | broadcast / FW01 | NetBIOS UDP 137 and 138 — to be assessed | Phase 04, Phase 06 |
@@ -236,3 +272,6 @@ Flows observed or required during the build, collected for the restrictive polic
 
 - The web GUI currently listens on all interfaces. Restricting it to MGMT is part of the firewall policy in Phase 13.
 - USERS, SERVERS and MGMT have permissive allow rules during the build (D-007).
+- WKS-001 does not write dropped packets to `pfirewall.log`, although blocking works (open issue, Phase 10).
+- `adm-` accounts and the built-in Administrator are outside `OU=Users`, so the screen lock does not apply to them (D-037; Phase 14).
+- `ms-DS-MachineAccountQuota` is at its default of 10 (D-029; Phase 14).

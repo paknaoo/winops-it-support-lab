@@ -315,3 +315,83 @@
 **Alternatives considered:** Shared Folders on every VM - rejected: an open host–VM channel on servers. Mounting the repository in a VM - rejected: lab systems would have write access to the repository.
 
 **Consequences:** One path for evidence, easy to audit. The share disappears when WKS-001 powers off, so in repository 3 no host channel is left open while attacks are simulated.
+
+## D-031 - GPOs created and linked with PowerShell; security settings edited in GPMC
+
+**Context:** The plan uses RSAT on WKS-001 for viewing only and makes changes with PowerShell. The GroupPolicy module can only set registry-based policies (`Set-GPRegistryValue`); password, audit, firewall and security option settings are not available to it.
+
+**Decision:** GPOs are created and linked with `New-GPO` and `New-GPLink`. Settings that the module cannot write are edited in the Group Policy Management Editor. This is a deliberate exception to the PowerShell-only rule. The configuration is evidenced by `Get-GPOReport` and `Backup-GPO`, not by the editing method.
+
+**Alternatives considered:** Editing `GptTmpl.inf` and `audit.csv` in SYSVOL directly - rejected: unsupported and error-prone, and it bypasses GPO version handling. Third-party modules - rejected: an extra dependency for a handful of settings.
+
+**Consequences:** Every GPO is reproducible from its backup and documented by its report. Settings made in the editor must be checked in the report, because an edit is not evidence that a setting was saved (LL-031).
+
+## D-032 - Password policy following NCSC guidance: no periodic expiry
+
+**Context:** The original plan set a 90-day expiry. Current NCSC guidance advises against forced regular password changes.
+
+**Decision:** The Default Domain Policy sets a minimum length of 14, complexity on, no maximum age, a minimum age of 1 day and a history of 24. Accounts lock for 15 minutes after 5 failed attempts; the counter resets after 15 minutes. *Allow administrator account lockout* is enabled. The settings are edited only in the Default Domain Policy.
+
+**Alternatives considered:** 90-day expiry - rejected: forced changes lead to predictable patterns (`Spring2026!` → `Summer2026!`) and add help desk load without real protection. `Set-ADDefaultDomainPasswordPolicy` - rejected: the domain password policy is applied from the Default Domain Policy, so changes made directly on the domain object are overwritten at the next policy refresh.
+
+**Consequences:** Protection comes from length, lockout and audit. Passwords are changed when compromise is suspected, not on a timer. The built-in Administrator, used as the break-glass account, is not exempt from lockout. The lockout events feed INC001.
+
+## D-033 - Advanced audit linked at the domain root, before any incident work
+
+**Context:** The incidents in Phase 19 and repository 3 need logon, account and process evidence. Without auditing, events such as 4720 and 4740 are never written.
+
+**Decision:** GPO-Audit-Policy is linked at the domain root, so domain controllers and members get one configuration. It enables *Force audit policy subcategory settings* and the subcategories listed in the Phase 10 validation, command lines in event 4688, PowerShell Script Block Logging (4104) and a 256 MB Security log. Process Creation and Directory Service Changes audit both success and failure, which goes beyond the original plan.
+
+**Alternatives considered:** Legacy category-level audit - rejected: too coarse, and it conflicts with subcategory settings. Separate audit GPOs for servers and workstations - rejected for now: one policy is simpler to verify, and the volume is manageable in the lab.
+
+**Consequences:** Account lifecycle, logon failures, process command lines and PowerShell content are recorded from now on, before any fault is introduced. With process auditing the default 20 MB Security log is not enough: WKS-001's log was already full at that size and grew past it immediately after the change.
+
+## D-034 - Workstation baseline of ten chosen settings, with Windows Update in the same GPO
+
+**Context:** Workstations need hardening, and the plan had no update policy without WSUS.
+
+**Decision:** GPO-WKS-Security-Baseline holds ten settings, each with its own reason: LLMNR off, NetBIOS name resolution off, NTLMv2 only, SMB client signing required, last signed-in user hidden, UAC on the secure desktop, Defender real-time protection that cannot be turned off and PUA blocking, no write access to removable disks, AutoPlay off on all drives, and Windows Update with automatic download, scheduled install, active hours 08:00–23:00 and deadlines (quality 3 days, feature 7 days, grace 2 days).
+
+**Alternatives considered:** Importing the Microsoft Security Baseline - rejected for this lab: several hundred settings that could not each be explained or tested. WSUS - rejected: an extra server for a lab with two workstations.
+
+**Consequences:** Each setting can be explained and is validated by its effective value. The baseline grows only by adding a setting with a reason. Turning NetBIOS name resolution off also addresses the NetBIOS traffic seen in the FW01 log in Phases 04 and 06.
+
+## D-035 - WinRM restricted by a Block rule for every address except the admin workstation
+
+**Context:** Server Core is managed only through PowerShell Remoting, and only WKS-001 should be able to do that. The built-in local rule *Windows Remote Management (HTTP-In)* allows connections from any address, and firewall rules from a GPO are added to local rules, not substituted for them.
+
+**Decision:** GPO-SRV-WinRM-Restriction holds one inbound rule, `SRV-WinRM-Block-Except-WKS001`: Block TCP 5985 and 5986 from `0.0.0.0-10.20.10.99` and `10.20.10.101-255.255.255.255`, on all profiles. In Windows Firewall a Block rule takes precedence over an Allow rule. WKS-001 keeps 10.20.10.100 through a DHCP reservation. The GPO was linked first to the Servers OU, checked in its report and only then linked to the Domain Controllers OU, with a recovery plan ready (disable the link in GPMC and run `gpupdate` from the DC01 console). Port 5986 is included although no HTTPS listener exists.
+
+**Alternatives considered:** An Allow rule for 10.20.10.100 - rejected: it would sit next to the built-in Allow-any rule and restrict nothing. Disabling the built-in rule through the GPO - rejected: it changes Windows' own rules and is easy to undo by mistake.
+
+**Consequences:** Only WKS-001 can open a remote session to servers and the DC. The restriction depends on WKS-001's address: if the reservation is lost, remote management stops and recovery is from the VM console. Other firewall settings in this GPO are *Not Configured*, so the DC's own role rules (DNS, LDAP, Kerberos, DHCP) are untouched. FS01 and BK01 get the rule when they join the Servers OU. OPNsense adds the same restriction at the network layer in Phase 13.
+
+## D-036 - Workstation firewall enforced by GPO, local rules kept
+
+**Context:** Workstation firewall state and logging should not depend on local settings.
+
+**Decision:** GPO-WKS-Firewall sets the Domain, Private and Public profiles to on, inbound Block and outbound Allow, with logging of dropped packets (16384 KB). *Apply local firewall rules* stays Yes. One rule, `WKS-ICMP-Echo-In-Lab`, allows ICMPv4 echo requests from 10.20.0.0/16.
+
+**Alternatives considered:** *Apply local firewall rules: No* - rejected: every Windows rule the workstation needs would have to be rebuilt in the GPO. ICMP from any source - rejected: diagnostics and monitoring only need the lab range.
+
+**Consequences:** Profiles and default actions are controlled centrally, while Windows' own rules keep working. Ping from the lab supports diagnostics now and monitoring in repository 2. The drop log does not yet work on WKS-001 (open issue in the Phase 10 validation).
+
+## D-037 - Screen lock as a user policy on the Users OU
+
+**Context:** An unattended, unlocked session is an easy way in. Cyber Essentials requires devices to be locked with a password or PIN.
+
+**Decision:** GPO-USR-Screen-Lock, linked to `OU=Users`, enables the screen saver `scrnsave.scr` after 600 seconds, protects it with a password and prevents users from changing it.
+
+**Alternatives considered:** A computer setting (*Interactive logon: machine inactivity limit*) - rejected for now: the plan targets user sessions, and a user policy shows clearly in `gpresult` per user. A shorter timeout - rejected: 10 minutes is a common office baseline.
+
+**Consequences:** All staff accounts get the lock. Accounts outside `OU=Users` — the `adm-` accounts and the built-in Administrator — are not covered; this gap is addressed with delegation in Phase 14.
+
+## D-038 - No permanent host route to the lab segments
+
+**Context:** D-001 limits the host to the MGMT segment. The negative WinRM test needed a source other than WKS-001.
+
+**Decision:** For the test only, a route to 10.20.20.0/24 via 10.20.40.254 was added to the host's active store (`New-NetRoute -PolicyStore ActiveStore`) and removed straight after.
+
+**Alternatives considered:** A persistent host route - rejected: it would give the host permanent access to SERVERS and weaken D-001. Testing from a second lab VM - rejected: WKS-002 does not exist yet.
+
+**Consequences:** Outside tests the host reaches only MGMT. The route does not survive a restart even if removing it is forgotten.
