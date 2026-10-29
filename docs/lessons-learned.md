@@ -361,3 +361,49 @@ Unexpected findings during the build and troubleshooting, and what changed as a 
 **What happened:** The Shared Folder on WKS-001 is set to *Enabled until next power off or suspend* (D-030). In a new session, copying evidence to it failed with the misleading *The filename, directory name, or volume label syntax is incorrect*.
 
 **Takeaway:** That error means the share is not enabled. This is the intended behaviour; enable the share in the VM settings at the start of an evidence transfer.
+
+## LL-039 — Two configuration mechanisms, one registry key
+
+**Phase:** 10 · **Date:** 2026-10-29
+
+**What happened:** The legacy firewall Administrative Templates and Windows Firewall with Advanced Security write to the same values under `…\Policies\Microsoft\WindowsFirewall`. Removing the legacy *Allow logging* setting deleted the whole Domain-profile logging key and returned the profile to its defaults. Removing *Protect all network connections* also removed the GPO's *Firewall state: On* for that profile.
+
+**Change:** Firewall settings are now made only in Advanced Security (D-039).
+
+Once the Domain profile was configured in Advanced Security, the GPO report showed the legacy settings as *Enabled* again: they display the same values.
+
+**Takeaway:** One setting, one tool. When two mechanisms share storage, removing one can silently undo what looked like the other's work, and the report cannot tell you which tool set a value.
+
+## LL-040 — A test that cannot show what it is meant to show
+
+**Phase:** 10 · **Date:** 2026-10-29
+
+**What happened:** Every drop test in Phase 10 targeted ports with no listener. Those drops appear as WFP 5152 events but are not written to `pfirewall.log`, so the empty log was investigated for two days as a configuration fault. A drop to port 445, which has a listener, was logged at once.
+
+**Change:** Firewall drop tests now use a port with a listener.
+
+**Takeaway:** Before diagnosing the configuration, check that the test is able to produce the expected result at all.
+
+## LL-041 — An effect is not its source
+
+**Phase:** 10 · **Date:** 2026-10-29
+
+**What happened:** A successful ping did not by itself prove that the GPO rule admitted it. Listing the enabled inbound rules with their `PolicyStoreSourceType` showed which rule did — and the same method found local rules opening TCP 135 and 7680.
+
+**Takeaway:** To prove which control produced a result, list the candidates and their sources, not just the outcome.
+
+## LL-042 — The GPO HTML report is not an exact record of every field
+
+**Phase:** 10 · **Date:** 2026-10-29
+
+**What happened:** The report showed *Security: Require authentication* for the ICMP rule, while the rule in the GPO's own store had `Authentication : NotRequired`. The documentation review had treated the report line as a likely misconfiguration.
+
+**Takeaway:** When the report and the expected setting disagree, read the setting from its store, for example `Get-NetFirewallRule -PolicyStore "<domain>\<GPO>"`, before changing anything.
+
+## LL-043 — Reviewing the evidence finds what validation missed
+
+**Phase:** 10 · **Date:** 2026-10-29
+
+**What happened:** Both firewall leads — the duplicated legacy settings and the ICMP rule's security field — came from reading the GPO reports while writing the documentation, not from the validation run during the build. One lead was right, one was wrong, and both were settled by checking the system.
+
+**Takeaway:** Writing up evidence is a second review. Treat its findings as hypotheses to test, not as conclusions.

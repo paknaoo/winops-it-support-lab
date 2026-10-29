@@ -90,7 +90,7 @@ IPv6 remains enabled in Windows on DC01, as Microsoft does not support disabling
 | Time | From DC01 through the domain hierarchy; VMware time synchronisation disabled |
 | Tools | RSAT: AD DS, DNS, DHCP, Group Policy; PowerShell Remoting to the servers |
 | Role | Administration workstation and the single evidence collection point (D-030); the only source allowed to use WinRM on servers (D-035) |
-| Firewall | GPO-WKS-Firewall: all profiles on, inbound Block, ICMP from 10.20.0.0/16 (D-036) |
+| Firewall | GPO-WKS-Firewall, configured only in Advanced Security (D-039): all profiles on, inbound Block, drop logging, ICMP from 10.20.0.0/16 (D-036) |
 
 ## Evidence flow
 
@@ -184,7 +184,7 @@ GPOs are created and linked with PowerShell; settings the GroupPolicy module can
 | Default Domain Controllers Policy | Domain Controllers | Unchanged |
 | GPO-SRV-WinRM-Restriction | Servers, Domain Controllers | WinRM (TCP 5985/5986) blocked from every address except WKS-001 (D-035) |
 | GPO-WKS-Security-Baseline | Workstations | Ten hardening settings and Windows Update (D-034) |
-| GPO-WKS-Firewall | Workstations | Firewall profiles, drop logging, lab ICMP (D-036) |
+| GPO-WKS-Firewall | Workstations | Firewall profiles, drop logging, lab ICMP — Advanced Security only (D-036, D-039) |
 | GPO-USR-Screen-Lock | Users | Password-protected screen saver after 600 s, not changeable (D-037) |
 
 Planned: GPO-USR-Drive-Mappings with the file server in Phase 12.
@@ -267,11 +267,12 @@ Flows observed or required during the build, collected for the restrictive polic
 | DC01 only | internet | NTP UDP 123 | D-014 |
 | DC01 | FW01 | DNS to Unbound | D-011 |
 | DC01 | broadcast / FW01 | NetBIOS UDP 137 and 138 — to be assessed | Phase 04, Phase 06 |
+| Any lab host | USERS workstations | TCP 135 and TCP/UDP 7680 — currently open through local Windows rules; to be closed on the hosts and at OPNsense | D-036 update |
 
 ## Known gaps
 
 - The web GUI currently listens on all interfaces. Restricting it to MGMT is part of the firewall policy in Phase 13.
 - USERS, SERVERS and MGMT have permissive allow rules during the build (D-007).
-- WKS-001 does not write dropped packets to `pfirewall.log`, although blocking works (open issue, Phase 10).
+- Built-in local rules open TCP 135 (Remote Assistance DCOM-In) and TCP/UDP 7680 (Delivery Optimization) on workstations to the whole lab (D-036 update; Phase 13/14).
 - `adm-` accounts and the built-in Administrator are outside `OU=Users`, so the screen lock does not apply to them (D-037; Phase 14).
 - `ms-DS-MachineAccountQuota` is at its default of 10 (D-029; Phase 14).

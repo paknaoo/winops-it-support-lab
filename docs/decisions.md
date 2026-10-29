@@ -395,3 +395,23 @@
 **Alternatives considered:** A persistent host route - rejected: it would give the host permanent access to SERVERS and weaken D-001. Testing from a second lab VM - rejected: WKS-002 does not exist yet.
 
 **Consequences:** Outside tests the host reaches only MGMT. The route does not survive a restart even if removing it is forgotten.
+
+## D-036 update (2026-10-29) - Local rules kept: consequences found in testing
+
+**Context:** D-036 kept *Apply local firewall rules: Yes*. Testing from DC01 after the firewall fixes showed what that admits.
+
+**Finding:** Built-in local rules accept TCP 135 (*Remote Assistance (DCOM-In)*, Domain profile, any address) and TCP/UDP 7680 (*Delivery Optimization*, all profiles, any address) on WKS-001 from anywhere in the lab, regardless of the GPO.
+
+**Decision:** No change in Phase 10. In Phase 13/14 these rules are disabled or restricted by GPO (or Delivery Optimization is set to HTTP only), and the OPNsense policy becomes the second layer for USERS ↔ USERS and SERVERS → USERS traffic.
+
+**Consequences:** Until then, the RPC endpoint mapper on workstations is reachable from the whole lab. This is part of the attack surface described in repository 3.
+
+## D-039 - Firewall configured only through Windows Defender Firewall with Advanced Security
+
+**Context:** GPO-WKS-Firewall had firewall settings in two places: Advanced Security and the legacy Administrative Templates (*Network → Network Connections → Windows Defender Firewall*). Both write to the same values under `HKLM\SOFTWARE\Policies\Microsoft\WindowsFirewall`. The Domain profile's state and logging existed only in the legacy template, which made the effective configuration impossible to read from one place and led to the empty-log investigation in Phase 10.
+
+**Decision:** Firewall settings are made only in Windows Defender Firewall with Advanced Security. The legacy templates *Protect all network connections* and *Allow logging* were removed from GPO-WKS-Firewall, and Domain-profile logging was set in Advanced Security.
+
+**Alternatives considered:** Keeping the legacy templates as the source for the Domain profile - rejected: two mechanisms for one setting, and the legacy templates cover only part of what Advanced Security manages.
+
+**Consequences:** One tool to read and change firewall policy. Because the storage is shared, GPO reports still list the corresponding legacy settings as *Enabled* when they are set through Advanced Security; this is expected and is not a second configuration. Removing the legacy settings also removed the Domain profile's *Firewall state: On*; it was set in Advanced Security on the same day, and all three profiles are now defined there.

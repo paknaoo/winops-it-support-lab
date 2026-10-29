@@ -132,7 +132,7 @@ Design rationale is recorded in [decisions.md](decisions.md); unexpected finding
 
 ## Phase 10 — Group Policy
 
-**Dates:** 2026-10-27 and 2026-10-28 · **Commit:** _to be added_ · **Evidence:** [phase-10-gpo/validation.md](../evidence/phase-10-gpo/validation.md)
+**Dates:** 2026-10-27 and 2026-10-28 · **Commit:** `f04fa5e` · **Evidence:** [phase-10-gpo/validation.md](../evidence/phase-10-gpo/validation.md)
 
 From this phase all work runs from WKS-001, with DC01 managed over WinRM.
 
@@ -153,3 +153,11 @@ From this phase all work runs from WKS-001, with DC01 managed over WinRM.
 - Created GPO-SRV-WinRM-Restriction (**D-035**), linked it to the Servers OU, checked the report, then linked it to the Domain Controllers OU.
 - Proved the restriction from both sides: WKS-001 still manages DC01; the host on MGMT can ping DC01 but no longer reach port 5985. The host used a temporary route for the test (**D-038**, LL-034).
 - Confirmed the applied GPOs on WKS-001 and DC01, exported a report of all seven GPOs and backed them up (backup kept out of the repository).
+
+**Session 3 — 2026-10-29 (fixes after documentation review)** · **Commit:** _to be added_
+
+- Verified the lab ICMP rule directly in the GPO store: no authentication required, and it is the only rule admitting ping. The report line suggesting otherwise was misleading (LL-042).
+- Found that Domain-profile firewall state and logging were set only in the legacy Administrative Templates; removed them and configured logging in Advanced Security only (**D-039**, LL-039).
+- Showed that drops to ports without a listener are not written to `pfirewall.log`; a drop to port 445 was logged (LL-040). The empty-log issue is resolved.
+- Found that local rules open TCP 135 and 7680 on WKS-001 to the whole lab (**D-036 update**, LL-041).
+- Found that removing the legacy settings had also removed the GPO's Domain-profile firewall state; set it in the GPO store with `Set-NetFirewallProfile -GPOSession` and verified all three profiles from the GPO and on WKS-001. All Phase 10 open issues are closed.

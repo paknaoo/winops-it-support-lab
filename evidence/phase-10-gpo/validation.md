@@ -1,8 +1,8 @@
 # Phase 10 — Group Policy: validation
 
-**Dates:** 2026-10-27 (preparation, password policy, audit, workstation baseline and firewall, screen lock) and 2026-10-28 (WinRM restriction, final checks) · **Run from:** WKS-001, with DC01 managed over WinRM
+**Dates:** 2026-10-27 (preparation, password policy, audit, workstation baseline and firewall, screen lock), 2026-10-28 (WinRM restriction, final checks) and 2026-10-29 (firewall fixes after documentation review) · **Run from:** WKS-001, with DC01 managed over WinRM
 
-The final configuration of all seven GPOs is in the [Group Policy report](reports/phase10_gpo_all.html), generated with `Get-GPOReport -All` on 2026-10-28.
+The configuration of all seven GPOs on 2026-10-28 is in the [Group Policy report](reports/phase10_gpo_all.html), generated with `Get-GPOReport -All`. GPO-WKS-Firewall changed on 2026-10-29 (open issues 1 and 3); its section in that report shows the state before the fix. The final state is in the [GPO-WKS-Firewall report of 2026-10-29](reports/phase10fix_gpo_wks_firewall_final.html) and was read directly from the GPO store (open issue 3).
 
 ## Checks
 
@@ -45,13 +45,13 @@ The final configuration of all seven GPOs is in the [Group Policy report](report
 
 | # | Check | Command / source | Expected | Result |
 |---|---|---|---|---|
-| 16 | Firewall profiles from the GPO | GPMC — [screenshot](screenshots/phase10_gpo_wks_firewall_profiles.png); `Get-NetFirewallProfile -PolicyStore ActiveStore` | Domain, Private, Public: on, inbound Block, outbound Allow, log dropped packets, 16384 KB | PASS — after logging was added to the Private and Public profiles (LL-031) |
-| 17 | Lab ICMP rule present | GPMC — [screenshot](screenshots/phase10_gpo_wks_firewall_icmp_rule.png); `Get-NetFirewallRule -PolicyStore ActiveStore` | `WKS-ICMP-Echo-In-Lab`, inbound, Allow, from 10.20.0.0/16 | PASS — see [open issue 2](#open-issues) |
+| 16 | Firewall profiles from the GPO | GPMC — [screenshot](screenshots/phase10_gpo_wks_firewall_profiles.png); `Get-NetFirewallProfile -PolicyStore ActiveStore` | Domain, Private, Public: on, inbound Block, outbound Allow, log dropped packets, 16384 KB | PASS — all three profiles defined in the GPO itself since 2026-10-29; before that the Domain profile's state and logging came from the legacy template ([open issues 1 and 3](#open-issues)) |
+| 17 | Lab ICMP rule present and the only rule admitting ping | `Get-NetFirewallRule -PolicyStore ActiveStore` and `-PolicyStore "ad.paknaoo.test\GPO-WKS-Firewall"`, `Get-NetFirewallSecurityFilter` — [screenshot](screenshots/phase10fix_icmp_rule_verified.png) | `WKS-ICMP-Echo-In-Lab`, Allow, ICMPv4 type 8, from 10.20.0.0/16, no authentication required | PASS — verified 2026-10-29; [open issue 2](#open-issues) closed |
 | 18 | WKS-001 answers ping from the lab | DC01: `Test-Connection 10.20.10.100` | `StatusCode : 0` | PASS |
-| 19 | Unsolicited inbound traffic dropped by the host firewall | DC01 → WKS-001 TCP 3389 and 9999; WFP audit event 5152 (enabled temporarily) — [screenshot](screenshots/phase10_wks_firewall_wfp_5152.png) | Connection fails and 5152 drop events from 10.20.20.10 | PASS — 5 drop events for port 9999 |
-| 20 | Dropped packets written to `pfirewall.log` | `Get-ChildItem C:\Windows\System32\LogFiles\Firewall` — [screenshot](screenshots/phase10_wks_firewall_log_empty.png) | DROP entries | **OPEN** — header only; see [open issue 1](#open-issues) |
+| 19 | Unsolicited inbound traffic dropped by the host firewall | DC01 → WKS-001; WFP event 5152 — [screenshot](screenshots/phase10_wks_firewall_wfp_5152.png); `pfirewall.log` — [screenshot](screenshots/phase10fix_pfirewall_drop_listening_ports.png) | Drops recorded for traffic from 10.20.20.10 | PASS — 5 × 5152 for port 9999 (no listener); 5 × DROP in `pfirewall.log` for port 445 (listener, PID 4) on 2026-10-29 |
+| 20 | Dropped packets written to `pfirewall.log` | `Get-Content …\pfirewall.log` — [before](screenshots/phase10_wks_firewall_log_empty.png), [after](screenshots/phase10fix_pfirewall_drop_listening_ports.png) | DROP entries | PASS — resolved 2026-10-29; see [open issue 1](#open-issues) |
 
-**Note on check 19:** a failed TCP test on its own does not prove that the firewall dropped the packet; a closed port also refuses the connection. The WFP 5152 events (*The Windows Filtering Platform has blocked a packet*) are the proof that the host firewall dropped it. The audit subcategory was enabled only for this test and disabled again.
+**Note on check 19:** a failed TCP test on its own does not prove that the firewall dropped the packet; a closed port also refuses the connection. The proof is a record of the drop: WFP event 5152 (*The Windows Filtering Platform has blocked a packet*, audit enabled only for the test) for a port with no listener, and DROP lines in `pfirewall.log` for port 445, which has a listener. Drops to ports with no listener appear as 5152 events but not in `pfirewall.log` (LL-040).
 
 ### GPO-USR-Screen-Lock
 
@@ -113,13 +113,73 @@ Also configured: *Force audit policy subcategory settings* (Enabled), *Include c
 
 ## Open issues
 
-**1. WKS-001 does not write dropped packets to `pfirewall.log` (check 20).**
-The effective configuration is correct: `Get-NetFirewallProfile -PolicyStore ActiveStore` shows `LogBlocked : True` and 16384 KB, the active profile is `DomainAuthenticated`, and `NT SERVICE\mpssvc` has full control of the folder. The file still contains only its header, also after a restart and after the path was changed to `pfirewall-domain.log` (the new file was created with 0 bytes). `netsh advfirewall monitor show firewall` returns *An unrecoverable Windows Defender Firewall error (0x2)*. The blocking itself is proven by WFP 5152 events (check 19), so the control works and only its log is missing. The investigation was time-boxed (LL-035). The path in the GPO is back to the default `%systemroot%\system32\LogFiles\Firewall\pfirewall.log`.
+**1. WKS-001 did not write dropped packets to `pfirewall.log` (check 20) — RESOLVED 2026-10-29.**
 
-*Lead for the next attempt:* the GPO configures firewall logging twice — in *Windows Firewall with Advanced Security* and in the legacy Administrative Templates (*Network → Network Connections → Windows Defender Firewall → Domain Profile: Allow logging*, *Protect all network connections*). An earlier version of the GPO had an empty log path in the legacy setting. Removing the legacy settings is the first thing to test. To be resumed with INC008 or on WKS-002 in Phase 15, which will show whether the problem is specific to WKS-001.
+*Symptom:* the file held only its header, although `Get-NetFirewallProfile -PolicyStore ActiveStore` showed `LogBlocked : True` and folder permissions were correct.
 
-**2. The lab ICMP rule may require authentication (check 17).**
-The GPO report lists `WKS-ICMP-Echo-In-Lab` with *Security: Require authentication*, which is how a rule set to *Allow the connection if it is secure* is reported; the WinRM block rule has no such line. No connection security (IPsec) rules exist, so a secure-only rule would not match plain ICMP, and the successful ping in check 18 may have been allowed by a local Windows rule instead (*Apply local firewall rules: Yes*). To be confirmed with `Get-NetFirewallRule -PolicyStore ActiveStore -DisplayName WKS-ICMP-Echo-In-Lab | Get-NetFirewallSecurityFilter` and, if needed, by changing the rule's action to *Allow the connection*.
+*Investigation, 2026-10-29:*
+
+| Step | Result |
+|---|---|
+| Legacy Administrative Templates in GPO-WKS-Firewall (*Network Connections → Windows Defender Firewall*) — [Domain Profile](screenshots/phase10fix_legacy_fw_before.png), [Standard Profile](screenshots/phase10fix_legacy_fw_standard_before.png) | Domain Profile: *Protect all network connections* and *Allow logging* Enabled; Standard Profile: nothing configured |
+| Domain profile in *Windows Firewall with Advanced Security* — [screenshot](screenshots/phase10fix_wfas_domain_logging_before.png) | Firewall state and logging *Not configured* |
+| Legacy settings set to *Not configured*, restart — [screenshot](screenshots/phase10fix_logging_after_legacy_removal.png) | `…\WindowsFirewall\DomainProfile\Logging` key gone; Domain profile back to defaults (`LogBlocked : False`, 4096 KB) |
+| Logging set in Advanced Security → Domain Profile (dropped packets, 16384 KB, default path), `gpupdate`, restart | Key present again; all three profiles `LogBlocked : True`, 16384 KB |
+| DC01 → WKS-001 TCP 9999 (no listener) | Connection fails; no line in `pfirewall.log` |
+| DC01 → WKS-001 TCP 445 (listener, PID 4) — [screenshot](screenshots/phase10fix_pfirewall_drop_listening_ports.png) | Connection fails; 5 DROP lines in `pfirewall.log` |
+
+*Root cause — two contributing factors:*
+
+- **Two configuration sources for one setting.** Domain-profile logging was defined only in the legacy template, not in Advanced Security. Both write to the same values under `HKLM\SOFTWARE\Policies\Microsoft\WindowsFirewall\DomainProfile`. On 2026-10-27 the legacy setting briefly had an empty log path. Removing the legacy setting deleted the whole key and silently returned the Domain profile to its defaults, which proves that Advanced Security had never defined it. DROP lines written at boot on 2026-10-29 (07:57:39) show that logging did work through the legacy setting once its path was set, so the problem was not a broken setting but a configuration nobody could reason about from one place (D-039).
+- **The test could not produce the expected result.** All earlier tests targeted ports with no listener (3389, 9999). Those drops are recorded as WFP 5152 events but not in `pfirewall.log`. The most likely explanation, consistent with the results but not confirmed in documentation, is that packets to closed ports are dropped by the WFP port-scanning prevention (stealth) filter rather than by a firewall rule, and only rule-based drops are written to the file. A drop to port 445 was logged at once.
+
+*Resolution:* legacy firewall templates removed from GPO-WKS-Firewall; logging configured only in Advanced Security; drop tests use a port with a listener.
+
+**2. The lab ICMP rule might require authentication (check 17) — CLOSED 2026-10-29, hypothesis disproved.**
+
+The GPO report lists `WKS-ICMP-Echo-In-Lab` with *Security: Require authentication*. Reading the rule directly — from the active store and from the GPO's own store, `ad.paknaoo.test\GPO-WKS-Firewall` — returns `Authentication : NotRequired`, `Encryption : NotRequired`, action Allow, ICMPv4 type 8. The only other enabled inbound ICMPv4 rule is the local *Core Networking — Destination Unreachable Fragmentation Needed* (type 3), which does not apply to echo requests. The successful ping in check 18 was therefore admitted by the GPO rule. The report line does not reflect the stored setting (LL-042). No configuration was changed.
+
+**3. Domain profile firewall state no longer set by the GPO — RESOLVED 2026-10-29.**
+
+Before 2026-10-29 the Domain profile's *Firewall state: On* came from the legacy *Protect all network connections* setting. The GPO report taken after the legacy settings were removed showed *Domain Profile Settings → Firewall state: Not Configured*. The firewall stayed on only because that is the Windows default, so the GPO no longer enforced it on the profile WKS-001 actually uses (`DomainAuthenticated`). Found while documenting issue 1 — a direct example of LL-039.
+
+*Resolution:* the state was set in the GPO's own store with PowerShell, then read back from the GPO and from the active store after `gpupdate` ([screenshot](screenshots/phase10fix_domain_profile_state_on.png)). All three profiles are now defined in the GPO: enabled, inbound Block, outbound Allow, dropped-packet logging, 16384 KB. The final [GPO-WKS-Firewall report](reports/phase10fix_gpo_wks_firewall_final.html) (09:13) shows the same.
+
+*Note on the final report:* it again lists *Allow logging* and *Protect all network connections* under the legacy Administrative Templates, although only `Set-NetFirewallProfile` and the Advanced Security logging dialog were used after the legacy settings were removed. This is the same shared storage seen from the other side: the values written through Advanced Security are the values the legacy templates display. It confirms LL-039 — the two are two views of one configuration, not two configurations — and means the report alone cannot show which tool set a value.
+
+```text
+PS> $gpo = Open-NetGPO -PolicyStore "ad.paknaoo.test\GPO-WKS-Firewall"
+PS> Set-NetFirewallProfile -GPOSession $gpo -Name Domain -Enabled True
+PS> Save-NetGPO -GPOSession $gpo
+
+PS> Get-NetFirewallProfile -PolicyStore "ad.paknaoo.test\GPO-WKS-Firewall" |
+    Select-Object Name, Enabled, DefaultInboundAction, DefaultOutboundAction, LogBlocked, LogMaxSizeKilobytes
+Name                  : Domain
+Enabled               : True
+DefaultInboundAction  : Block
+DefaultOutboundAction : Allow
+LogBlocked            : True
+LogMaxSizeKilobytes   : 16384
+(Private and Public: identical values)
+
+PS> gpupdate /force
+PS> Get-NetFirewallProfile -PolicyStore ActiveStore | Select-Object Name, Enabled, DefaultInboundAction, LogBlocked, LogMaxSizeKilobytes
+Domain   True Block True 16384
+Private  True Block True 16384
+Public   True Block True 16384
+```
+
+## Additional finding — local rules open TCP 135 and 7680 on workstations
+
+Testing from DC01 after the fix ([screenshot](screenshots/phase10fix_pfirewall_drop_listening_ports.png)):
+
+| Port | DC01 → WKS-001 | Allowed by | Source | Profile | Remote |
+|---|---|---|---|---|---|
+| 445 | Blocked | — | — | — | — |
+| 135 | Open | Remote Assistance (DCOM-In) | Local | Domain | Any |
+| 7680 | Open | Delivery Optimization (TCP-In), (UDP-In) | Local | Any | Any |
+
+This is a direct consequence of *Apply local firewall rules: Yes* (D-036): built-in Windows rules admit traffic from any address regardless of the GPO. No change was made; the rules are to be disabled or restricted by GPO in Phase 13/14 (see D-036 update).
 
 ## Output
 
@@ -222,4 +282,43 @@ InterfaceAlias         : VMware Network Adapter VMnet15
 SourceAddress          : 10.20.40.1
 PingSucceeded          : True
 TcpTestSucceeded       : False
+```
+
+Firewall fix session, 2026-10-29 (WKS-001):
+
+```text
+PS> Get-NetFirewallRule -PolicyStore ActiveStore -DisplayName WKS-ICMP-Echo-In-Lab | Get-NetFirewallSecurityFilter | Select-Object Authentication, Encryption
+Authentication  Encryption
+   NotRequired NotRequired
+
+PS> Get-NetFirewallRule -PolicyStore ActiveStore -Direction Inbound -Enabled True |
+    Where-Object { ($_ | Get-NetFirewallPortFilter).Protocol -eq 'ICMPv4' } |
+    Select-Object DisplayName, Action, PolicyStoreSourceType
+DisplayName                                                                Action PolicyStoreSourceType
+WKS-ICMP-Echo-In-Lab                                                        Allow           GroupPolicy
+Core Networking - Destination Unreachable Fragmentation Needed (ICMPv4-In)  Allow                 Local
+
+PS> Test-Path 'HKLM:\SOFTWARE\Policies\Microsoft\WindowsFirewall\DomainProfile\Logging'     # after legacy removal
+False
+PS> Get-NetFirewallProfile -PolicyStore ActiveStore -Name Domain | Select-Object Name, LogBlocked, LogFileName, LogMaxSizeKilobytes
+Name   LogBlocked LogFileName                                           LogMaxSizeKilobytes
+Domain      False %systemroot%\system32\LogFiles\Firewall\pfirewall.log                4096
+
+PS> Get-NetFirewallProfile -PolicyStore ActiveStore | Select-Object Name, LogBlocked, LogMaxSizeKilobytes     # after logging set in Advanced Security
+Name    LogBlocked LogMaxSizeKilobytes
+Domain        True               16384
+Private       True               16384
+Public        True               16384
+
+PS> Invoke-Command -ComputerName dc01 -ScriptBlock { 445, 135, 7680 | ForEach-Object { Test-NetConnection 10.20.10.100 -Port $_ -WarningAction SilentlyContinue | Select-Object RemotePort, TcpTestSucceeded } }
+RemotePort 445   TcpTestSucceeded False
+RemotePort 135   TcpTestSucceeded True
+RemotePort 7680  TcpTestSucceeded True
+
+PS> Get-Content C:\Windows\System32\LogFiles\Firewall\pfirewall.log -Tail 100 | Select-String '10.20.20.10'
+2026-10-29 08:48:21 DROP TCP 10.20.20.10 10.20.10.100 49935 445 52 S 3003827375 0 65535 - - - RECEIVE 4
+2026-10-29 08:48:22 DROP TCP 10.20.20.10 10.20.10.100 49935 445 52 S 3003827375 0 65535 - - - RECEIVE 4
+2026-10-29 08:48:24 DROP TCP 10.20.20.10 10.20.10.100 49935 445 52 S 3003827375 0 65535 - - - RECEIVE 4
+2026-10-29 08:48:28 DROP TCP 10.20.20.10 10.20.10.100 49935 445 52 S 3003827375 0 65535 - - - RECEIVE 4
+2026-10-29 08:48:36 DROP TCP 10.20.20.10 10.20.10.100 49935 445 52 S 3003827375 0 65535 - - - RECEIVE 4
 ```
