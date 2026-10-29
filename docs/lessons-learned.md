@@ -407,3 +407,51 @@ Once the Domain profile was configured in Advanced Security, the GPO report show
 **What happened:** Both firewall leads — the duplicated legacy settings and the ICMP rule's security field — came from reading the GPO reports while writing the documentation, not from the validation run during the build. One lead was right, one was wrong, and both were settled by checking the system.
 
 **Takeaway:** Writing up evidence is a second review. Treat its findings as hypotheses to test, not as conclusions.
+
+## LL-044 — The New VM wizard cannot add a second disk
+
+**Phase:** 11 · **Date:** 2026-10-29
+
+**What happened:** In the wizard's *Customize Hardware*, the *Add* list does not include a hard disk.
+
+**Change:** The data disk was added after the wizard finished, through *VM → Settings → Add*.
+
+**Takeaway:** Plan multi-disk VMs as two steps: create the VM, then add disks before first boot.
+
+## LL-045 — Memory makes a large difference to the first Windows Update
+
+**Phase:** 11 · **Date:** 2026-10-29
+
+**What happened:** The first update round on a fresh Server 2025 took about 35 minutes on FS01 with memory raised temporarily to 12 GB, compared with over an hour on DC01 with 2 GB (LL-009). The comparison is rough — different update sets at a different time — but the difference was clear.
+
+**Change:** Memory was set back to 2 GB after the updates and confirmed before any further configuration.
+
+**Takeaway:** For the first patch round of a new VM, temporarily raising memory saves time. Return it to the target size before the server is configured, so the server is validated as it will run.
+
+## LL-046 — A wrong prediction of a test result
+
+**Phase:** 11 · **Date:** 2026-10-29
+
+**What happened:** The plan expected ping from DC01 to FS01 to succeed and WinRM to fail, so that the result would separate the WinRM block from a general block. Windows Server does not allow inbound ICMP echo by default, so ping failed as well and the test no longer separated the two.
+
+**Change:** The negative test was backed by the list of rules on port 5985 (local Allow-any plus the GPO Block) and by WFP 5152 events for that port.
+
+**Takeaway:** Check what the target allows by default before relying on one result to explain another.
+
+## LL-047 — Choose a disk by its state, not by its number
+
+**Phase:** 11 · **Date:** 2026-10-29
+
+**What happened:** The data disk had to be initialised and formatted on a server with two disks.
+
+**Change:** The command selected the disk with `Where-Object PartitionStyle -eq 'RAW'`, not by disk number.
+
+**Takeaway:** Selecting by state makes it impossible to format the system disk by a wrong number.
+
+## LL-048 — Test-NetConnection output over Invoke-Command
+
+**Phase:** 11 · **Date:** 2026-10-29
+
+**What happened:** Run through `Invoke-Command`, `Test-NetConnection` showed `SourceAddress` as a serialised `MSFT_NetIPAddress` object instead of an address.
+
+**Takeaway:** Some properties do not serialise well in a remote session. The test result is unaffected; select the specific value (for example `SourceAddress.IPAddress`) inside the script block if it is needed.

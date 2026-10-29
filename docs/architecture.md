@@ -78,6 +78,20 @@ IPv6 remains enabled in Windows on DC01, as Microsoft does not support disabling
 
 **Recovery:** DC01 is not restored from VMware snapshots. A snapshot restore rolls the AD database back in time: every change since the snapshot is lost, including computer account password changes, which breaks the secure channel of domain members; with more than one DC it also causes USN rollback. The temporary snapshot allowed by D-016 was deleted before the first domain join in Phase 09. DC01 is protected by System State backup from Phase 17.
 
+## FS01 — file server
+
+| Property | Value |
+|---|---|
+| Hostname | `FS01.ad.paknaoo.test`, in `OU=Servers` (pre-staged, D-041) |
+| OS | Windows Server 2025 Standard Evaluation, Server Core |
+| Resources | 2 GB RAM, 2 vCPU, UEFI with Secure Boot; NVMe disks: 60 GB system, 40 GB data |
+| Data volume | `D:`, NTFS, label *Data* — all shares from Phase 12 (D-040) |
+| Network | Intel 82574L on `winops-servers`, MAC 00:50:56:30:7C:1F |
+| IPv4 | 10.20.20.20/24, gateway 10.20.20.254, DNS 10.20.20.10 |
+| Management | Remote management only from WKS-001 (D-035); remote desktop disabled |
+| Time | From DC01 through the domain hierarchy; VMware time synchronisation disabled |
+| GPOs | GPO-SRV-WinRM-Restriction, Default Domain Policy, GPO-Audit-Policy |
+
 ## WKS-001 — administration workstation
 
 | Property | Value |
@@ -182,7 +196,7 @@ GPOs are created and linked with PowerShell; settings the GroupPolicy module can
 | Default Domain Policy | Domain root | Password and lockout policy (D-032) |
 | GPO-Audit-Policy | Domain root | Advanced audit, process command lines, Script Block Logging, 256 MB Security log (D-033) |
 | Default Domain Controllers Policy | Domain Controllers | Unchanged |
-| GPO-SRV-WinRM-Restriction | Servers, Domain Controllers | WinRM (TCP 5985/5986) blocked from every address except WKS-001 (D-035) |
+| GPO-SRV-WinRM-Restriction | Servers (FS01), Domain Controllers | WinRM (TCP 5985/5986) blocked from every address except WKS-001 (D-035) |
 | GPO-WKS-Security-Baseline | Workstations | Ten hardening settings and Windows Update (D-034) |
 | GPO-WKS-Firewall | Workstations | Firewall profiles, drop logging, lab ICMP — Advanced Security only (D-036, D-039) |
 | GPO-USR-Screen-Lock | Users | Password-protected screen saver after 600 s, not changeable (D-037) |
@@ -268,6 +282,8 @@ Flows observed or required during the build, collected for the restrictive polic
 | DC01 | FW01 | DNS to Unbound | D-011 |
 | DC01 | broadcast / FW01 | NetBIOS UDP 137 and 138 — to be assessed | Phase 04, Phase 06 |
 | Any lab host | USERS workstations | TCP 135 and TCP/UDP 7680 — currently open through local Windows rules; to be closed on the hosts and at OPNsense | D-036 update |
+| USERS clients | FS01 | SMB TCP 445 — only to FS01 | Phase 11 |
+| MGMT (monitoring, repository 2) | Servers | ICMP echo — servers drop it by default; a host rule limited to the monitoring source is needed | Phase 11 |
 
 ## Known gaps
 
@@ -276,3 +292,4 @@ Flows observed or required during the build, collected for the restrictive polic
 - Built-in local rules open TCP 135 (Remote Assistance DCOM-In) and TCP/UDP 7680 (Delivery Optimization) on workstations to the whole lab (D-036 update; Phase 13/14).
 - `adm-` accounts and the built-in Administrator are outside `OU=Users`, so the screen lock does not apply to them (D-037; Phase 14).
 - `ms-DS-MachineAccountQuota` is at its default of 10 (D-029; Phase 14).
+- FS01's local Administrator password is the one set at installation and is the only known local credential until Windows LAPS in Phase 14.

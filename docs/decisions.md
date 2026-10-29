@@ -415,3 +415,33 @@
 **Alternatives considered:** Keeping the legacy templates as the source for the Domain profile - rejected: two mechanisms for one setting, and the legacy templates cover only part of what Advanced Security manages.
 
 **Consequences:** One tool to read and change firewall policy. Because the storage is shared, GPO reports still list the corresponding legacy settings as *Enabled* when they are set through Advanced Security; this is expected and is not a second configuration. Removing the legacy settings also removed the Domain profile's *Firewall state: On*; it was set in Advanced Security on the same day, and all three profiles are now defined there.
+
+## D-040 - Separate data disk on FS01
+
+**Context:** FS01 will hold the department shares (Phase 12), with NTFS permissions, Shadow Copies and backup (Phase 16).
+
+**Decision:** FS01 has a second NVMe disk of 40 GB, formatted NTFS as `D:` with the label *Data*. All shares live on `D:`; the system disk holds only Windows.
+
+**Alternatives considered:** Shares on the system volume - rejected: user data filling the disk would stop the server, and permissions, shadow copies and backups would mix system and user data.
+
+**Consequences:** A full data volume does not take the operating system down. NTFS permissions, VSS and the backup in Phase 16 apply to one volume that contains only company data.
+
+## D-041 - Server computer accounts pre-staged in the Servers OU
+
+**Context:** New computers are created in the Workstations OU (D-018). A server joined there would first receive the workstation GPOs — baseline, workstation firewall, Windows Update with short restart deadlines — and would not be covered by the WinRM restriction.
+
+**Decision:** The computer account `FS01` was created in `OU=Servers` from WKS-001 with `New-ADComputer` before the join. `Add-Computer` on FS01 then used the existing account.
+
+**Alternatives considered:** Joining into Workstations and moving the object afterwards - rejected: the server runs with the wrong policies until it is moved. `Add-Computer -OUPath` - equally valid for placing the object; pre-staging was chosen because the account exists, with its description, before the server touches the domain, and it is the usual pattern when join rights are delegated (Phase 14).
+
+**Consequences:** FS01 had the server policies from its first restart in the domain. Pre-staging is part of the build procedure for every server (BK01 in Phase 16).
+
+## D-042 - No snapshot of FS01 before the domain join
+
+**Context:** D-016 used a temporary snapshot for DC01. The question came up again for FS01.
+
+**Decision:** No snapshot was taken. FS01 was a fresh server with no data and no roles, and rebuilding it takes about an hour.
+
+**Alternatives considered:** A pre-join snapshot - rejected as unnecessary: restoring it would be safe, but would only return a workgroup server that is quicker to rejoin than to restore. Snapshots of a member server after the join are avoided altogether, because the computer account password changes over time and a restore can break the secure channel.
+
+**Consequences:** FS01 is protected by rebuild until it holds data; from Phase 16 its data is protected by Shadow Copies and Windows Server Backup.

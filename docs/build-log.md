@@ -154,10 +154,21 @@ From this phase all work runs from WKS-001, with DC01 managed over WinRM.
 - Proved the restriction from both sides: WKS-001 still manages DC01; the host on MGMT can ping DC01 but no longer reach port 5985. The host used a temporary route for the test (**D-038**, LL-034).
 - Confirmed the applied GPOs on WKS-001 and DC01, exported a report of all seven GPOs and backed them up (backup kept out of the repository).
 
-**Session 3 — 2026-10-29 (fixes after documentation review)** · **Commit:** _to be added_
+**Session 3 — 2026-10-29 (fixes after documentation review)** · **Commit:** `35a3026`
 
 - Verified the lab ICMP rule directly in the GPO store: no authentication required, and it is the only rule admitting ping. The report line suggesting otherwise was misleading (LL-042).
 - Found that Domain-profile firewall state and logging were set only in the legacy Administrative Templates; removed them and configured logging in Advanced Security only (**D-039**, LL-039).
 - Showed that drops to ports without a listener are not written to `pfirewall.log`; a drop to port 445 was logged (LL-040). The empty-log issue is resolved.
 - Found that local rules open TCP 135 and 7680 on WKS-001 to the whole lab (**D-036 update**, LL-041).
 - Found that removing the legacy settings had also removed the GPO's Domain-profile firewall state; set it in the GPO store with `Set-NetFirewallProfile -GPOSession` and verified all three profiles from the GPO and on WKS-001. All Phase 10 open issues are closed.
+
+## Phase 11 — FS01 build and domain join
+
+**Date:** 2026-10-29 · **Commit:** _to be added_ · **Evidence:** [phase-11-fs01-build/validation.md](../evidence/phase-11-fs01-build/validation.md)
+
+- Built FS01: Windows Server 2025 Standard Evaluation, Server Core, UEFI with Secure Boot, 2 GB RAM, 2 vCPU, Intel 82574L adapter on `winops-servers`, NVMe system disk of 60 GB and a separate 40 GB data disk added after the wizard (**D-040**, LL-044). VMware time synchronisation disabled as on DC01; VMware Tools installed.
+- Configured FS01 in sconfig: name, static IP 10.20.20.20/24, gateway 10.20.20.254, DNS 10.20.20.10, UK time zone, remote desktop off, remote management on.
+- Installed all updates before the join, with memory raised to 12 GB for the first round and returned to 2 GB afterwards (LL-045).
+- Created the `D:` data volume, selecting the disk by its RAW state (LL-047).
+- Pre-staged the computer account in the Servers OU, then joined FS01 to the domain (**D-041**). No snapshot was taken (**D-042**).
+- Validated membership, secure channel, time source, DNS records and server-only GPOs, and proved the WinRM restriction from both sides: WKS-001 manages FS01; DC01 is blocked, with WFP 5152 drops on a listening port (LL-046).
