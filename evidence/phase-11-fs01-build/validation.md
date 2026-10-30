@@ -22,7 +22,7 @@
 | 14 | WinRM from a disallowed source | DC01 → `Test-NetConnection 10.20.20.20 -Port 5985` — [screenshot](screenshots/phase11_fs01_validation_3.png) | `TcpTestSucceeded : False` | PASS |
 | 15 | Drop recorded by the FS01 firewall | WFP event 5152 (audit enabled for the test only) — [screenshot](screenshots/phase11_fs01_winrm_negative_proof.png) | Drops from 10.20.20.10 to port 5985 | PASS — 5 events |
 
-**Note on check 1:** the screenshot still shows a CD/DVD drive with the installation ISO, while the build notes say the drive was removed after installation. Either the screenshot was taken before the removal or the drive is still attached; to be confirmed.
+**Note on check 1:** the screenshot still shows a CD/DVD drive with the installation ISO. It was taken before the drive was removed after installation; the removal was confirmed during the build session but not captured in a later screenshot.
 
 **Note on checks 14 and 15:** port 5985 has a listener on FS01 (WinRM), so this drop test meets the rule from LL-040: a refused connection on a listening port, together with the 5152 events, shows the firewall rule at work, not a closed port. Ping from DC01 to FS01 also failed, because Windows Server does not allow inbound ICMP echo by default (LL-046). The proof that WinRM in particular is blocked is the rule list (check 13) and the 5152 events.
 

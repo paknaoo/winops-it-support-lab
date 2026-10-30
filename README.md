@@ -1,6 +1,6 @@
 # winops-it-support-lab
 
-> **Status: build in progress — Phase 11 of 20 complete.** This README is a placeholder until the build is finished. The [build log](docs/build-log.md) is the current record of progress.
+> **Status: build in progress — Phase 12 of 20 complete.** This README is a placeholder until the build is finished. The [build log](docs/build-log.md) is the current record of progress.
 
 ## Purpose
 
@@ -32,8 +32,8 @@ OPNsense (FW01) routes and filters between all segments. Full details: [architec
 | FW01 — OPNsense | Built; build-time firewall rules, DHCP relay for USERS |
 | DC01 — Windows Server 2025 Core | AD DS, DNS, DHCP and NTP for the domain; OU structure, groups and 25 users |
 | WKS-001 — Windows 11 | Joined to the domain; RSAT, the only WinRM source for servers, evidence collection point |
-| Group Policy | Password and lockout policy, advanced audit, workstation baseline and firewall, screen lock, WinRM restriction |
-| FS01 — Windows Server 2025 Core | Joined to the domain; data volume ready for shares |
+| Group Policy | Password and lockout policy, advanced audit, workstation baseline and firewall, screen lock, WinRM restriction, drive mappings |
+| FS01 — Windows Server 2025 Core | File server: `Company` and `Departments` shares with AGDLP permissions and Access-Based Enumeration |
 | BK01, WKS-002 | Planned |
 
 ## How this repository is organised
@@ -43,8 +43,9 @@ OPNsense (FW01) routes and filters between all segments. Full details: [architec
 - [docs/lessons-learned.md](docs/lessons-learned.md) — what went wrong or surprised, and what changed
 - [docs/architecture.md](docs/architecture.md) — the current design
 - `evidence/` — validation for each phase: check, command, expected and actual result, with output and screenshots
+- `scripts/` — PowerShell used to build the environment; idempotent and without secrets
 - `incidents/` — troubleshooting case studies, including [INC002](incidents/INC002-apipa-dhcp-relay.md), a real DHCP fault from the build
 
 ## Planned
 
-Remaining phases cover SMB shares and NTFS permissions, delegation, a restrictive firewall policy, Windows LAPS, backup and recovery validation, audit verification and eleven documented incidents.
+Remaining phases cover delegation, a restrictive firewall policy, Windows LAPS, backup and recovery validation, audit verification and eleven documented incidents.

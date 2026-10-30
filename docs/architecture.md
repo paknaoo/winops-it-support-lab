@@ -85,12 +85,45 @@ IPv6 remains enabled in Windows on DC01, as Microsoft does not support disabling
 | Hostname | `FS01.ad.paknaoo.test`, in `OU=Servers` (pre-staged, D-041) |
 | OS | Windows Server 2025 Standard Evaluation, Server Core |
 | Resources | 2 GB RAM, 2 vCPU, UEFI with Secure Boot; NVMe disks: 60 GB system, 40 GB data |
-| Data volume | `D:`, NTFS, label *Data* — all shares from Phase 12 (D-040) |
+| Data volume | `D:`, NTFS, label *Data* — all shares (D-040) |
+| Roles | File Server role service (`FS-FileServer`), Phase 12 |
 | Network | Intel 82574L on `winops-servers`, MAC 00:50:56:30:7C:1F |
 | IPv4 | 10.20.20.20/24, gateway 10.20.20.254, DNS 10.20.20.10 |
 | Management | Remote management only from WKS-001 (D-035); remote desktop disabled |
 | Time | From DC01 through the domain hierarchy; VMware time synchronisation disabled |
 | GPOs | GPO-SRV-WinRM-Restriction, Default Domain Policy, GPO-Audit-Policy |
+
+### File shares
+
+Created by [`scripts/12-New-FileShares.ps1`](../scripts/12-New-FileShares.ps1), run from WKS-001 with `Invoke-Command -FilePath` (D-048).
+
+| Share | Path | Mapped as | Share permissions | ABE |
+|---|---|---|---|---|
+| `\\FS01\Company` | `D:\Shares\Company` | `P:` for all staff | Authenticated Users Change, Administrators Full (D-044) | On (D-046) |
+| `\\FS01\Departments` | `D:\Shares\Departments` | `T:` — the user's department folder (D-047) | Authenticated Users Change, Administrators Full (D-044) | On (D-046) |
+
+```text
+D:\Shares                      no inheritance from D:\; SYSTEM, Administrators Full
+├── Company                    DL_FS_Company_RW
+└── Departments                Authenticated Users: Read & Execute, this folder only
+    ├── Management             DL_FS_Management_RW
+    ├── Finance                DL_FS_Finance_RW, DL_FS_Finance_RO (read)
+    ├── Sales                  DL_FS_Sales_RW
+    ├── Operations             DL_FS_Operations_RW
+    ├── HR                     DL_FS_HR_RW
+    └── IT                     DL_FS_IT_RW
+```
+
+NTFS model for a data folder (D-045):
+
+| Entry | Applies to | Rights | Effect |
+|---|---|---|---|
+| `DL_FS_<share>_RW` | This folder only | Read & Execute, Create files, Create folders (`RX,WD,AD`) | Users add content but cannot delete or rename the folder |
+| `DL_FS_<share>_RW` | Subfolders and files only | Modify (`(OI)(CI)(IO)(M)`) | Full editing of the content |
+| `DL_FS_<share>_RO` | Folder, subfolders and files | Read & Execute (`(OI)(CI)(RX)`) | Read only |
+| SYSTEM, Administrators | Inherited from `D:\Shares` | Full Control | Administration and backup |
+
+Firewall: the built-in rules *File and Printer Sharing (Restrictive) (SMB-In)* (Domain profile) and *File Server Remote Management (SMB-In)* (any profile) allow TCP 445. Limiting SMB to USERS clients is done on OPNsense (Phase 13).
 
 ## WKS-001 — administration workstation
 
@@ -168,18 +201,30 @@ All 17 OUs are protected from accidental deletion (D-017). The structure is crea
 | Admin account | `adm-firstname.lastname` | `adm-sophie.clarke` |
 | Workstation | `WKS-###` | `WKS-001` |
 | Global group | `GG_<DEPARTMENT>` | `GG_FINANCE` |
-| Domain local group | `DL_FS_<share>_<access>` (Phase 12) | `DL_FS_FINANCE_RW` |
+| Domain local group | `DL_FS_<share>_<RW\|RO>` | `DL_FS_Finance_RW` |
 | Distribution group | `DG_<name>` | `DG_ALL_STAFF` |
 
 ### Groups and access model
 
-Access follows AGDLP: **A**ccounts → **G**lobal groups → **D**omain **L**ocal groups → **P**ermissions. Domain local groups are created with the resources they protect in Phase 12 (D-021).
+Access follows AGDLP: **A**ccounts → **G**lobal groups → **D**omain **L**ocal groups → **P**ermissions. Domain local groups are created with the resources they protect (D-021) and are the only principals on the share ACLs (D-043).
 
 | Group | Scope / type | Members |
 |---|---|---|
 | `GG_MANAGEMENT`, `GG_FINANCE`, `GG_SALES`, `GG_OPERATIONS`, `GG_HR`, `GG_IT` | Global, security | Users of each department |
 | `GG_IT_HELPDESK` | Global, security | Help desk role; delegated rights in Phase 14 |
 | `DG_ALL_STAFF` | Universal, distribution | All 25 current staff |
+| `DL_FS_Company_RW` | Domain local, security | All six department `GG_*` groups |
+| `DL_FS_<department>_RW` (×6) | Domain local, security | `GG_<DEPARTMENT>` |
+| `DL_FS_Finance_RO` | Domain local, security | `GG_MANAGEMENT` |
+
+Domain local groups are in `OU=Security,OU=Groups` and are created by [`scripts/12-New-FileShareGroups.ps1`](../scripts/12-New-FileShareGroups.ps1).
+
+| Department (`GG_*`) | Company | Own department | Other departments |
+|---|---|---|---|
+| Management | Modify | Modify | Finance: read |
+| Finance, Sales, Operations, HR, IT | Modify | Modify | No access, not visible (ABE) |
+
+A membership change takes effect at the user's next logon (D-043).
 
 ### Account lifecycle
 
@@ -200,8 +245,7 @@ GPOs are created and linked with PowerShell; settings the GroupPolicy module can
 | GPO-WKS-Security-Baseline | Workstations | Ten hardening settings and Windows Update (D-034) |
 | GPO-WKS-Firewall | Workstations | Firewall profiles, drop logging, lab ICMP — Advanced Security only (D-036, D-039) |
 | GPO-USR-Screen-Lock | Users | Password-protected screen saver after 600 s, not changeable (D-037) |
-
-Planned: GPO-USR-Drive-Mappings with the file server in Phase 12.
+| GPO-USR-Drive-Mappings | Users | `P:` → `\\FS01\Company` for all; `T:` → own department folder, item-level targeting on `GG_*`, action Update (D-047) |
 
 ### Password and lockout policy
 
@@ -282,7 +326,7 @@ Flows observed or required during the build, collected for the restrictive polic
 | DC01 | FW01 | DNS to Unbound | D-011 |
 | DC01 | broadcast / FW01 | NetBIOS UDP 137 and 138 — to be assessed | Phase 04, Phase 06 |
 | Any lab host | USERS workstations | TCP 135 and TCP/UDP 7680 — currently open through local Windows rules; to be closed on the hosts and at OPNsense | D-036 update |
-| USERS clients | FS01 | SMB TCP 445 — only to FS01 | Phase 11 |
+| USERS clients | FS01 | SMB TCP 445 — only to FS01; the SMB rules on FS01 are reported to accept any source, so the network rule is the limit | Phase 11, Phase 12 |
 | MGMT (monitoring, repository 2) | Servers | ICMP echo — servers drop it by default; a host rule limited to the monitoring source is needed | Phase 11 |
 
 ## Known gaps
@@ -293,3 +337,8 @@ Flows observed or required during the build, collected for the restrictive polic
 - `adm-` accounts and the built-in Administrator are outside `OU=Users`, so the screen lock does not apply to them (D-037; Phase 14).
 - `ms-DS-MachineAccountQuota` is at its default of 10 (D-029; Phase 14).
 - FS01's local Administrator password is the one set at installation and is the only known local credential until Windows LAPS in Phase 14.
+- SMB on FS01 is not limited by source at host level (as reported in Phase 12) until the OPNsense policy in Phase 13.
+- The execution policy on WKS-001 is the Windows 11 default (Restricted); scripts run with a process-only Bypass until the policy is set in Phase 14 (D-048).
+- A user in two department groups would match two `T:` mappings; not tested (D-047).
+- An explicit `BUILTIN\Administrators:(F)` entry on the share folders, not added by the script, is still to be explained (Phase 12 open issue).
+- Data on `D:\Shares` has no Shadow Copies or backup until Phase 16.

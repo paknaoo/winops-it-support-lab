@@ -164,7 +164,7 @@ From this phase all work runs from WKS-001, with DC01 managed over WinRM.
 
 ## Phase 11 — FS01 build and domain join
 
-**Date:** 2026-10-29 · **Commit:** _to be added_ · **Evidence:** [phase-11-fs01-build/validation.md](../evidence/phase-11-fs01-build/validation.md)
+**Date:** 2026-10-29 · **Commit:** `9a24d8b` · **Evidence:** [phase-11-fs01-build/validation.md](../evidence/phase-11-fs01-build/validation.md)
 
 - Built FS01: Windows Server 2025 Standard Evaluation, Server Core, UEFI with Secure Boot, 2 GB RAM, 2 vCPU, Intel 82574L adapter on `winops-servers`, NVMe system disk of 60 GB and a separate 40 GB data disk added after the wizard (**D-040**, LL-044). VMware time synchronisation disabled as on DC01; VMware Tools installed.
 - Configured FS01 in sconfig: name, static IP 10.20.20.20/24, gateway 10.20.20.254, DNS 10.20.20.10, UK time zone, remote desktop off, remote management on.
@@ -172,3 +172,13 @@ From this phase all work runs from WKS-001, with DC01 managed over WinRM.
 - Created the `D:` data volume, selecting the disk by its RAW state (LL-047).
 - Pre-staged the computer account in the Servers OU, then joined FS01 to the domain (**D-041**). No snapshot was taken (**D-042**).
 - Validated membership, secure channel, time source, DNS records and server-only GPOs, and proved the WinRM restriction from both sides: WKS-001 manages FS01; DC01 is blocked, with WFP 5152 drops on a listening port (LL-046).
+
+## Phase 12 — SMB shares, NTFS permissions and AGDLP
+
+**Date:** 2026-10-30 · **Commit:** _to be added_ · **Evidence:** [phase-12-smb-ntfs-agdlp/validation.md](../evidence/phase-12-smb-ntfs-agdlp/validation.md)
+
+- Created eight domain local groups and nested the department global groups into them with [`scripts/12-New-FileShareGroups.ps1`](../scripts/12-New-FileShareGroups.ps1): `DL_FS_Company_RW`, one `DL_FS_<department>_RW` per department and `DL_FS_Finance_RO` for management (**D-043**). The script ran on WKS-001 after a process-only execution policy change (LL-051).
+- Built the shares on FS01 with [`scripts/12-New-FileShares.ps1`](../scripts/12-New-FileShares.ps1), run from WKS-001 with `Invoke-Command -FilePath` (**D-048**): File Server role service, `D:\Shares` with inheritance from `D:\` removed, folders for Company and six departments, NTFS permissions that protect each department folder from deletion and renaming (**D-045**), and the shares `\\FS01\Company` and `\\FS01\Departments` with broad share permissions (**D-044**) and Access-Based Enumeration (**D-046**).
+- Created `GPO-USR-Drive-Mappings` on the Users OU: `P:` for the company share and `T:` for the department share, targeted by global group membership (**D-047**). Targeting checked from the XML report (LL-054).
+- Tested as three standard users from Finance, Sales and Management: tokens, mappings, write access, read-only access to Finance for management, folder protection and no access across departments. ABE hid every refusal (LL-049); a control test with ABE off and a new logon showed the NTFS denial (LL-050, LL-052).
+- Open: an extra explicit Administrators entry on the share folders, probably from `CREATOR OWNER` on `D:\` — harmless, to be verified.

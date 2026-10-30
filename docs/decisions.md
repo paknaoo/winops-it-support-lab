@@ -445,3 +445,63 @@
 **Alternatives considered:** A pre-join snapshot - rejected as unnecessary: restoring it would be safe, but would only return a workgroup server that is quicker to rejoin than to restore. Snapshots of a member server after the join are avoided altogether, because the computer account password changes over time and a restore can break the secure channel.
 
 **Consequences:** FS01 is protected by rebuild until it holds data; from Phase 16 its data is protected by Shadow Copies and Windows Server Backup.
+
+## D-043 - AGDLP with one domain local group per resource and access level
+
+**Context:** Phase 07 created the global groups by department (D-021). Phase 12 grants them access to the department shares on FS01.
+
+**Decision:** NTFS permissions are granted only to domain local groups named `DL_FS_<share>_<RW|RO>`, never to user accounts or global groups. Each department's `GG_*` group is a member of `DL_FS_<department>_RW` and of `DL_FS_Company_RW`. Management reads Finance through `DL_FS_Finance_RO`, which contains `GG_MANAGEMENT`. The groups and nestings are created by [`scripts/12-New-FileShareGroups.ps1`](../scripts/12-New-FileShareGroups.ps1).
+
+**Alternatives considered:** Global groups directly on the ACLs (AGP) - rejected: every change to who may use a resource would mean editing ACLs on the server, and an ACL would not show which access level a group stands for. User accounts on ACLs - rejected: unmanageable, and access stays behind on files after people move or leave.
+
+**Consequences:** Changing access means changing a group membership, with no change on FS01. `DL_FS_Finance_RO` shows the benefit: management's read access to Finance is one membership, not a new ACL entry. A membership change takes effect at the user's next logon, because the groups are in the Kerberos ticket from logon (INC007 in Phase 19). Eight domain local groups exist for two shares; each new share or access level adds one.
+
+## D-044 - Broad share permissions, access controlled in NTFS
+
+**Context:** Access to a file over SMB is limited by both the share permissions and the NTFS permissions; the more restrictive of the two applies.
+
+**Decision:** Both shares grant `Authenticated Users` Change and `Administrators` Full Control. All access decisions are made in NTFS.
+
+**Alternatives considered:** Matching group permissions on the shares as well - rejected: two places to keep in step, and a mismatch is hard to see. `Everyone` Full Control on the share - rejected: Full Control over the network would let users change permissions.
+
+**Consequences:** There is one place to read and change who has access. Change rather than Full Control matters because users own the files they create (check 22): an owner can normally change a file's permissions, but over these shares the share permission does not allow it. Administrators manage permissions remotely through Full Control on the share or with `Invoke-Command` on FS01.
+
+## D-045 - Department folders protected from deletion and renaming
+
+**Context:** A group with Modify on a department folder can delete or rename the folder itself, and with it the whole department's data.
+
+**Decision:** On each data folder (Company and every department folder) the RW group has, on the folder itself, only Read & Execute, Create files and Create folders (`RX,WD,AD`). Modify is granted to subfolders and files only (`(OI)(CI)(IO)(M)`). The same model applies to `D:\Shares\Departments`, where Authenticated Users have Read & Execute on that folder only. `D:\Shares` does not inherit from `D:\`; it has only SYSTEM and Administrators. Implemented in [`scripts/12-New-FileShares.ps1`](../scripts/12-New-FileShares.ps1).
+
+**Alternatives considered:** Modify on the whole folder tree - rejected: one wrong drag-and-drop removes a department share. Keeping inheritance from `D:\` - rejected: the default entries give the local Users group access to the whole volume.
+
+**Consequences:** Users add, edit and delete content but cannot remove or rename the department folder (check 16). They can still delete everything inside it, so Shadow Copies and backup remain necessary (Phase 16). The model is more complex than plain Modify and must be explained in the share documentation.
+
+## D-046 - Access-Based Enumeration on both shares
+
+**Context:** `\\FS01\Departments` contains all six department folders. Without ABE every user sees every department's name.
+
+**Decision:** ABE is enabled on `Company` and `Departments`. Users see only the folders they can open.
+
+**Alternatives considered:** One share per department - rejected: six shares to manage and six mappings that cannot share one drive letter. Leaving ABE off - rejected: the folder structure is visible to everyone and users try to open folders they cannot use.
+
+**Consequences:** A user without access gets no "access denied" message. The folder does not appear, PowerShell says the path does not exist and Explorer shows a network error with code `0x80004005` (check 19, LL-049). Help desk procedures must start a "missing folder" or "network error" call on these shares by checking group membership (INC005 in Phase 19).
+
+## D-047 - Drive mappings through Group Policy Preferences with item-level targeting
+
+**Context:** Every user needs the company share and their own department share, mapped without logon scripts.
+
+**Decision:** One GPO, `GPO-USR-Drive-Mappings`, linked to `OU=Users`. `P:` maps `\\FS01\Company` for everyone. Six `T:` items map `\\FS01\Departments\<department>`, each with item-level targeting *the user is a member of `PAKNAOO\GG_<DEPARTMENT>`*. All items use the Update action with Reconnect on.
+
+**Alternatives considered:** One GPO per department OU - rejected: six GPOs for one setting, and mappings would follow the OU instead of the group membership that also grants access. A logon script - rejected: harder to read and audit than preferences. The Replace action - rejected: it deletes and recreates the drive at every policy refresh.
+
+**Consequences:** Mapping follows group membership, the same thing that grants access. Targeting uses the global groups, while NTFS uses the domain local groups (D-043). The targeting must be checked by group name in the XML report, because the group search in the editor also matched `GG_IT_HELPDESK` for `GG_IT` (LL-054). *Remove this item when it is no longer applied* is off, so a drive is not removed automatically when a user leaves a group; how a mover's old `T:` behaves is part of INC004 and INC007 in Phase 19. A user in two department groups would match two `T:` items; this case was not tested.
+
+## D-048 - Server-side scripts run with Invoke-Command -FilePath
+
+**Context:** The share script must run on FS01 (Server Core). WKS-001 is the only administration and WinRM source (D-030, D-035). On WKS-001, a Windows 11 client, the execution policy is Restricted by default, and the group script was refused.
+
+**Decision:** The FS01 script is run from WKS-001 with `Invoke-Command -ComputerName fs01 -FilePath …`. The script is not copied to the server and no administrative share is used. For local scripts on WKS-001 the execution policy is changed only for the current PowerShell process (`Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`). The permanent setting for WKS-001 is decided in Phase 14.
+
+**Alternatives considered:** Copying the script to FS01 through `C$` and running it there - rejected: leaves copies on servers and needs administrative shares. Changing the execution policy for the machine on WKS-001 now - rejected: a lasting change made ad hoc rather than by policy.
+
+**Consequences:** `-FilePath` sends the script's content as a script block, so the execution policy on FS01 does not apply. The process-scoped change ends when the window closes. Execution policy is not a security boundary; restricting what code may run is a task for AppLocker or WDAC, not for this setting.

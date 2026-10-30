@@ -455,3 +455,73 @@ Once the Domain profile was configured in Advanced Security, the GPO report show
 **What happened:** Run through `Invoke-Command`, `Test-NetConnection` showed `SourceAddress` as a serialised `MSFT_NetIPAddress` object instead of an address.
 
 **Takeaway:** Some properties do not serialise well in a remote session. The test result is unaffected; select the specific value (for example `SourceAddress.IPAddress`) inside the script block if it is needed.
+
+## LL-049 — Access-Based Enumeration hides "access denied"
+
+**Phase:** 12 · **Date:** 2026-10-30
+
+**What happened:** With ABE on, a user without access to a department folder never saw an access-denied message. PowerShell reported `Cannot find path … because it does not exist`, Explorer showed `0x80004005 Unspecified error` and offered network diagnostics, and `dir` printed `Directory of \\FS01\Departments` — the parent folder — and `File Not Found`. Only with ABE off did Explorer say *You do not have permission*. Even then `dir` still printed `File Not Found`, but for `Directory of \\FS01\Departments\Finance`: the folder was visible, its contents were not.
+
+**Change:** The control test with ABE off was added to the validation (check 20). D-046 records the help desk consequence.
+
+**Takeaway:** On a share with ABE, "the folder has gone" or "network error" is a permissions question first: check the user's groups before the network. With `dir`, the `Directory of` line shows whether the folder itself is visible.
+
+## LL-050 — Share settings do not change existing SMB sessions
+
+**Phase:** 12 · **Date:** 2026-10-30
+
+**What happened:** After ABE was turned off for the control test, Liam's first listing still hid the folders. He had an open connection to the share through the `T:` mapping, and the old behaviour stayed in effect for that connection.
+
+**Change:** Liam logged off and on again. The new connection showed all six folders.
+
+**Takeaway:** When testing a change to a share's configuration, end the client's SMB session first (log off, or remove the mapping and connection) — otherwise the test measures the old configuration.
+
+## LL-051 — Windows 11 and Windows Server have different execution policies
+
+**Phase:** 12 · **Date:** 2026-10-30
+
+**What happened:** The group script was refused on WKS-001 with *running scripts is disabled on this system*. Windows 11 defaults to Restricted; Windows Server defaults to RemoteSigned, which is why the Phase 07 script ran on DC01 without a change.
+
+**Change:** The execution policy was set to Bypass for the current process only, and the scripts were unblocked (D-048).
+
+**Takeaway:** Moving administration from a server to a client workstation changes the defaults. Check `Get-ExecutionPolicy -List` before the first script, and make the permanent setting by policy, not by hand.
+
+## LL-052 — The planned evidence could not exist
+
+**Phase:** 12 · **Date:** 2026-10-30
+
+**What happened:** The plan expected an "access denied" screenshot for a Sales user opening Finance. With ABE on, that message cannot appear (LL-049).
+
+**Change:** A control test was run with ABE off for a moment and a new logon. It gave a stronger result: the same request with and without ABE, showing that NTFS refuses the access and ABE only hides it.
+
+**Takeaway:** When the expected evidence does not appear, find out why before replacing it. A control test that changes one variable proves more than the original screenshot would have.
+
+## LL-053 — Check which session a window belongs to
+
+**Phase:** 12 · **Date:** 2026-10-30
+
+**What happened:** With several user sessions and windows open, the command to restore ABE on FS01 was run in Liam's window instead of the administrator's. WinRM refused it with `Access is denied`.
+
+**Change:** ABE was then restored from the administrator's session (check 21). The refusal was kept as extra evidence that a standard user cannot manage FS01 even from WKS-001's address (check 23).
+
+**Takeaway:** LL-027 applies to identity as well as to machines: with several user sessions open, the first command in a window is `whoami`, just as it is `hostname` with several consoles.
+
+## LL-054 — Ambiguous group search in item-level targeting
+
+**Phase:** 12 · **Date:** 2026-10-30
+
+**What happened:** In the item-level targeting editor, the search for `GG_IT` also returned `GG_IT_HELPDESK`. The correct group was chosen. The wrong one would have given the help desk the IT department's drive — the kind of fault planned as INC004 and INC007.
+
+**Change:** The targeting of all seven drive maps was checked from the GPO's XML report, which lists the group name for each item (check 11).
+
+**Takeaway:** Verify targeting from the report data, not from the editor. A name that is a prefix of another name is easy to pick wrongly and hard to spot in the interface.
+
+## LL-055 — Mixed output types over Invoke-Command
+
+**Phase:** 12 · **Date:** 2026-10-30
+
+**What happened:** A remote script block that returned a string (`FolderEnumerationMode`) followed by custom objects (file and owner) was formatted as one table, and the objects appeared empty.
+
+**Change:** The query was repeated returning formatted text only.
+
+**Takeaway:** When collecting evidence remotely, return one type of object per command, or return finished text.
