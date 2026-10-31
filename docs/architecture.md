@@ -28,6 +28,7 @@ Only MGMT has a host virtual adapter, so the host cannot bypass the firewall to 
 | IP version | IPv4 only (D-004) |
 | DNS | Unbound, recursive from the root servers (D-005) |
 | DHCP | None on FW01 — Dnsmasq disabled (D-006); DHCP relay to DC01 from Phase 08 |
+| Management | Web GUI and SSH listen on MGMT only (10.20.40.254); SSH as root with an ED25519 key and passphrase, password login off (D-054) |
 
 ### Interfaces
 
@@ -43,20 +44,54 @@ Interfaces are assigned by MAC address because FreeBSD's `vmxN` order does not f
 
 MGMT is the OPNsense LAN interface, so the default anti-lockout rule protects web GUI access from the host (D-001).
 
-### Firewall policy (build stage)
+### Firewall policy
 
-The current rules are temporary and exist only to allow the lab to be built (D-007). They are replaced by an alias-based restrictive policy in Phase 13.
+Explicit rules per interface, built on aliases (D-049) and introduced in Phase 13 by the cutover procedure of D-056. Rules are evaluated top-down, first match wins. Each interface ends with a logged block rule (D-050); pass rules are not logged, except DHCP on USERS.
 
-| Interface | Rules | Until |
+| Alias | Type | Content |
 |---|---|---|
-| MGMT | Default LAN allow rule (and anti-lockout) | Phase 13 |
-| USERS | `DHCP: client requests to relay` — pass UDP any:68 → any:67, logged (permanent, D-026) | — |
-| USERS | `TEMP-BUILD:` pass, source USERS net → any, logged | Phase 13 |
-| SERVERS | `TEMP-BUILD:` pass, source SERVERS net → any, logged | Phase 13 |
-| BACKUP | None — default block | Phase 16 |
-| WAN | None — default block | — |
+| `H_DC01` | Host | 10.20.20.10 |
+| `H_FS01` | Host | 10.20.20.20 |
+| `H_WKS001` | Host | 10.20.10.100 (DHCP reservation) |
+| `N_LAB` | Network | 10.20.0.0/16 |
+| `P_AD_TCP` | Ports | 53, 88, 135, 389, 445, 464, 636, 3268, 3269 |
+| `P_AD_UDP` | Ports | 53, 88, 123, 389, 464 |
+| `P_RPC_DYN` | Ports | 49152–65535 |
+| `P_WEB` | Ports | 80, 443 |
+| `P_ADMIN` | Ports | 5985, 5986 (WinRM), 9389 (ADWS) |
 
-Outbound internet access uses automatic Source NAT: all lab networks are translated to the WAN interface address.
+**USERS**
+
+| # | Action | Protocol | Source | Destination | Port | Purpose |
+|---|---|---|---|---|---|---|
+| 1 | Pass, logged | UDP | any, port 68 | any | 67 | DHCP requests and renewals (D-026) |
+| 2 | Pass | TCP | USERS net | `H_DC01` | `P_AD_TCP` | DNS, Kerberos, RPC endpoint mapper, LDAP, SMB (SYSVOL), kpasswd, LDAPS, global catalogue |
+| 3 | Pass | UDP | USERS net | `H_DC01` | `P_AD_UDP` | DNS, Kerberos, NTP, CLDAP, kpasswd |
+| 4 | Pass | TCP | USERS net | `H_DC01` | `P_RPC_DYN` | Dynamic RPC (Netlogon, DCOM, RSAT) |
+| 5 | Pass | TCP | USERS net | `H_FS01` | 445 | File shares (Phase 12) |
+| 6 | Pass | TCP | `H_WKS001` | SERVERS net | `P_ADMIN` | WinRM and ADWS from the administration workstation only (D-051) |
+| 7 | Pass | ICMP | USERS net | `N_LAB` | — | Diagnostics inside the lab (D-057) |
+| 8 | Pass | TCP | USERS net | not `N_LAB` | `P_WEB` | Internet over HTTP/HTTPS only (D-052) |
+| 9 | Block, logged | any | any | any | any | `BLOCK: USERS default deny` |
+
+**SERVERS**
+
+| # | Action | Protocol | Source | Destination | Port | Purpose |
+|---|---|---|---|---|---|---|
+| 1 | Pass | TCP/UDP | `H_DC01` | SERVERS address (FW01) | 53 | DC01's forwarder to Unbound (D-011) |
+| 2 | Pass | UDP | `H_DC01` | USERS address (FW01) | 67 | DHCP replies to the relay (D-022) |
+| 3 | Pass | UDP | `H_DC01` | not `N_LAB` | 123 | NTP for the PDC (D-014, D-053) |
+| 4 | Pass | TCP | SERVERS net | not `N_LAB` | `P_WEB` | Windows Update, Defender |
+| 5 | Pass | ICMP | SERVERS net | `N_LAB` | — | Diagnostics inside the lab |
+| 6 | Block, logged | any | any | any | any | `BLOCK: SERVERS default deny` |
+
+**MGMT:** only the automatic rules — anti-lockout to FW01 on TCP 22, 80 (redirect) and 443, `sshlockout`, `virusprot` — and `BLOCK: MGMT default deny`. The host reaches FW01 and nothing else (D-055).
+
+**BACKUP:** no rules; everything is blocked until BK01 in Phase 16.
+
+**WAN:** no rules; default block. Outbound internet access uses automatic Source NAT: all lab networks are translated to the WAN interface address.
+
+Traffic between hosts in the same segment (for example workstation to workstation in USERS) does not pass FW01 and is controlled only by the host firewalls.
 
 ## DC01 — domain controller
 
@@ -123,7 +158,7 @@ NTFS model for a data folder (D-045):
 | `DL_FS_<share>_RO` | Folder, subfolders and files | Read & Execute (`(OI)(CI)(RX)`) | Read only |
 | SYSTEM, Administrators | Inherited from `D:\Shares` | Full Control | Administration and backup |
 
-Firewall: the built-in rules *File and Printer Sharing (Restrictive) (SMB-In)* (Domain profile) and *File Server Remote Management (SMB-In)* (any profile) allow TCP 445. Limiting SMB to USERS clients is done on OPNsense (Phase 13).
+Firewall: the built-in rules *File and Printer Sharing (Restrictive) (SMB-In)* (Domain profile) and *File Server Remote Management (SMB-In)* (any profile) allow TCP 445. OPNsense passes SMB only from USERS to FS01 (USERS rule 5).
 
 ## WKS-001 — administration workstation
 
@@ -261,7 +296,7 @@ GPOs are created and linked with PowerShell; settings the GroupPolicy module can
 | Layer | Control | State |
 |---|---|---|
 | Host firewall on servers and DC | GPO-SRV-WinRM-Restriction: Block 5985/5986 except from 10.20.10.100 | In place (Phase 10) |
-| Network | OPNsense: WinRM to SERVERS only from WKS-001 | Planned (Phase 13) |
+| Network | OPNsense: WinRM and ADWS (`P_ADMIN`) to SERVERS only from `H_WKS001` (D-051) | In place (Phase 13) |
 
 ## DNS
 
@@ -310,34 +345,28 @@ VMware does not set the time of DC01 at all (D-015).
 - At the start of each session: `w32tm /resync` on DC01.
 - Shut down cleanly (`Stop-Computer`); never suspend a VM.
 
-## Inputs for the Phase 13 firewall policy
+## Firewall log: expected entries
 
-Flows observed or required during the build, collected for the restrictive policy that replaces the TEMP-BUILD rules.
+Blocked traffic that is logged but needs no rule (Phase 13 validation):
 
-| From | To | Flow | Source |
-|---|---|---|---|
-| USERS (unaddressed clients) | relay on FW01 | DHCP UDP 68 → 67 — already a permanent rule | D-026, INC002 |
-| USERS clients | DC01 | DHCP renewals by unicast, UDP 68 → 10.20.20.10:67 | D-026 |
-| FW01 (relay) ↔ DC01 | | DHCP UDP 67; DC01's replies to the relay address in USERS | D-022 |
-| USERS clients | DC01 | DNS 53, Kerberos 88, LDAP 389, SMB 445, RPC 135 and the dynamic RPC range, NTP 123 | Phase 09 |
-| WKS-001 only | SERVERS | WinRM TCP 5985 — already enforced on the hosts by GPO | D-030, D-035 |
-| SERVERS (and MGMT for monitoring) | USERS workstations | ICMP echo — allowed by the workstation firewall from 10.20.0.0/16 | D-036 |
-| DC01 only | internet | NTP UDP 123 | D-014 |
-| DC01 | FW01 | DNS to Unbound | D-011 |
-| DC01 | broadcast / FW01 | NetBIOS UDP 137 and 138 — to be assessed | Phase 04, Phase 06 |
-| Any lab host | USERS workstations | TCP 135 and TCP/UDP 7680 — currently open through local Windows rules; to be closed on the hosts and at OPNsense | D-036 update |
-| USERS clients | FS01 | SMB TCP 445 — only to FS01; the SMB rules on FS01 are reported to accept any source, so the network rule is the limit | Phase 11, Phase 12 |
-| MGMT (monitoring, repository 2) | Servers | ICMP echo — servers drop it by default; a host rule limited to the monitoring source is needed | Phase 11 |
+| Traffic | Logged as | Why it is expected |
+|---|---|---|
+| NetBIOS UDP 137/138 broadcasts to `.255` from WKS-001 and DC01 | `BLOCK: USERS/SERVERS default deny` | FW01 receives the segment's broadcasts; NetBIOS over TCP/IP is to be disabled through DHCP in Phase 14 |
+| QUIC, UDP 443 to the internet | `BLOCK: USERS default deny` | Not allowed (D-052); clients fall back to TCP 443 |
+| Single TCP packets with flags `RA`, `A`, `PA` or `FA` | `BLOCK: <IF> default deny` | Late packets after a state closed; only a blocked `S` points at a missing rule (LL-060) |
 
 ## Known gaps
 
-- The web GUI currently listens on all interfaces. Restricting it to MGMT is part of the firewall policy in Phase 13.
-- USERS, SERVERS and MGMT have permissive allow rules during the build (D-007).
-- Built-in local rules open TCP 135 (Remote Assistance DCOM-In) and TCP/UDP 7680 (Delivery Optimization) on workstations to the whole lab (D-036 update; Phase 13/14).
+- FW01 is administered as root (by key only); a named administrator account with `sudo` is the production practice (D-054).
+- BACKUP has no firewall rules until BK01 is built in Phase 16.
+- Monitoring from MGMT (repository 2) has no rules yet; MGMT is blocked from every lab segment (D-055).
+- The OPNsense configuration after Phase 13 is to be exported to the host, outside the repository, in Phase 17.
+- Built-in local rules open TCP 135 (Remote Assistance DCOM-In) and TCP/UDP 7680 (Delivery Optimization) on workstations. Since Phase 13, OPNsense blocks these from other segments; inside USERS only the host firewall can close them (D-036 update; Phase 14).
 - `adm-` accounts and the built-in Administrator are outside `OU=Users`, so the screen lock does not apply to them (D-037; Phase 14).
 - `ms-DS-MachineAccountQuota` is at its default of 10 (D-029; Phase 14).
 - FS01's local Administrator password is the one set at installation and is the only known local credential until Windows LAPS in Phase 14.
-- SMB on FS01 is not limited by source at host level (as reported in Phase 12) until the OPNsense policy in Phase 13.
+- SMB on FS01 is not limited by source at host level; the limit is the OPNsense USERS rule (Phase 12, Phase 13).
+- NetBIOS over TCP/IP is still enabled; its broadcasts appear in the firewall log (Phase 14).
 - The execution policy on WKS-001 is the Windows 11 default (Restricted); scripts run with a process-only Bypass until the policy is set in Phase 14 (D-048).
 - A user in two department groups would match two `T:` mappings; not tested (D-047).
 - An explicit `BUILTIN\Administrators:(F)` entry on the share folders, not added by the script, is still to be explained (Phase 12 open issue).

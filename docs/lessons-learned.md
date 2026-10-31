@@ -525,3 +525,81 @@ Once the Domain profile was configured in Advanced Security, the GPO report show
 **Change:** The query was repeated returning formatted text only.
 
 **Takeaway:** When collecting evidence remotely, return one type of object per command, or return finished text.
+
+## LL-056 — Inventory the traffic before writing the rules
+
+**Phase:** 13 · **Date:** 2026-10-31
+
+**What happened:** With logging turned on for the TEMP-BUILD rules, the Live View showed WKS-001 connecting to DC01 on TCP 9389 — Active Directory Web Services, used by the ActiveDirectory module and RSAT. Port 9389 was not on the planned list of flows.
+
+**Change:** 9389 was added to the `P_ADMIN` alias, which only WKS-001 may use (D-051).
+
+**Takeaway:** A port list from memory misses things. Let the allow-all rule log for a while, read what really flows, then write the explicit rules — otherwise the first sign of a missing port is a broken tool after the cutover.
+
+## LL-057 — Destination port fields in the OPNsense rule editor
+
+**Phase:** 13 · **Date:** 2026-10-31
+
+**What happened:** In the rule editor, the destination port could not be typed as 67 until *Single port or range* was chosen from the drop-down list first.
+
+**Takeaway:** In OPNsense, a port that is neither a named service nor an alias is entered by first choosing *Single port or range*.
+
+## LL-058 — The missing-route trap again, this time from missing rights
+
+**Phase:** 13 · **Date:** 2026-10-31
+
+**What happened:** The negative test from the host to DC01 was first run in a PowerShell window without administrator rights. `New-NetRoute` failed with *Access is denied*, the test went out through the host's Wi-Fi as in LL-034, and its result said nothing about the firewall.
+
+**Change:** The test was repeated as administrator, with `Find-NetRoute` confirming the path through VMnet15 before the test, and the route removed afterwards (D-038).
+
+**Takeaway:** Before a negative test, prove the path: `Find-NetRoute` or `tracert`, then check `InterfaceAlias` and `SourceAddress` in the result. A failed setup command earlier in the window invalidates everything after it.
+
+## LL-059 — Existing connections survive a firewall rule change
+
+**Phase:** 13 · **Date:** 2026-10-31
+
+**What happened:** After the TEMP-BUILD rules were disabled, connections opened under them kept working, because pf keeps the state of established connections.
+
+**Change:** The tests after the cutover opened new connections (new sessions, new SSH logins, new web requests).
+
+**Takeaway:** A test after a rule change proves nothing if it reuses an existing connection. In production, rule cutovers belong in a maintenance window: some sessions keep running on old state and others break, and which is which is hard to predict.
+
+## LL-060 — Read the TCP flags of a blocked packet
+
+**Phase:** 13 · **Date:** 2026-10-31
+
+**What happened:** The Live View showed occasional blocked TCP packets from WKS-001 to Microsoft addresses on port 443, although HTTPS worked. The rule details showed `tcpflags RA` (reset and acknowledge), not `S` (a new connection).
+
+**Change:** The packets were recorded as noise: late packets of connections whose state had already closed. The guess that deleting the TEMP-BUILD rules had cleared the states was not confirmed and is not recorded as the cause.
+
+**Takeaway:** In the Live View details (ⓘ → `tcpflags`), a blocked `S` means a rule is missing; a blocked `RA`, `A`, `PA` or `FA` is a packet outside any state and usually harmless.
+
+## LL-061 — An empty log does not prove that traffic passed
+
+**Phase:** 13 · **Date:** 2026-10-31
+
+**What happened:** Pass rules do not log (D-050). With the Live View filtered on a flow, "no block" and "no traffic at all" look the same.
+
+**Change:** Every allowed flow was proven by a functional test from the client (checks 12–23).
+
+**Takeaway:** The firewall log proves what was refused. What was allowed is proven by using it.
+
+## LL-062 — Copy-Item to a folder that does not exist creates a file
+
+**Phase:** 13 · **Date:** 2026-10-31
+
+**What happened:** On WKS-001 the Shared Folder is `\\vmware-host\Shared Folders\LabExchange\` (the host's `D:\LabExchange\winops`). Copying evidence to `…\LabExchange\winops` — a subfolder that does not exist inside the share — created a **file** named `winops`, and each later copy overwrote it. Three copies went into the same file before `Get-ChildItem` showed the problem.
+
+**Change:** The wrong file was deleted and the evidence copied again to the share's root.
+
+**Takeaway:** `Copy-Item` treats a missing destination folder as a file name. Check the target with `Test-Path -PathType Container` before copying, and list the destination afterwards.
+
+## LL-063 — A hung gpupdate is read in the Group Policy log before the network is blamed
+
+**Phase:** 13 · **Date:** 2026-10-31
+
+**What happened:** Right after the firewall clean-up, `gpupdate /force` on WKS-001 hung on computer policy for 600 seconds. The firewall was the obvious suspect, but the Group Policy Operational log showed that computer policy processing never started (no event 4004 after the request), while user policy in the same run reached DC01 in under a second (INC008).
+
+**Change:** The network path was cleared by that evidence and the Live View, not by changing rules. A restart of WKS-001 fixed the symptom.
+
+**Takeaway:** For a hung `gpupdate`, read `Microsoft-Windows-GroupPolicy/Operational` first: event 5321 shows who asked for the refresh, 4004/8004 and 4005/8005 show whether computer and user processing started and finished, and 4016/5016 and 4017/5017 show each extension and system call. Test the network with another process that uses the same path before changing the firewall.

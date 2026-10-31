@@ -1,6 +1,6 @@
 # winops-it-support-lab
 
-> **Status: build in progress — Phase 12 of 20 complete.** This README is a placeholder until the build is finished. The [build log](docs/build-log.md) is the current record of progress.
+> **Status: build in progress — Phase 13 of 20 complete.** This README is a placeholder until the build is finished. The [build log](docs/build-log.md) is the current record of progress.
 
 ## Purpose
 
@@ -29,7 +29,7 @@ OPNsense (FW01) routes and filters between all segments. Full details: [architec
 
 | Component | State |
 |---|---|
-| FW01 — OPNsense | Built; build-time firewall rules, DHCP relay for USERS |
+| FW01 — OPNsense | Restrictive alias-based policy with a logged default deny on each interface; web GUI and key-only SSH on MGMT only; DHCP relay for USERS |
 | DC01 — Windows Server 2025 Core | AD DS, DNS, DHCP and NTP for the domain; OU structure, groups and 25 users |
 | WKS-001 — Windows 11 | Joined to the domain; RSAT, the only WinRM source for servers, evidence collection point |
 | Group Policy | Password and lockout policy, advanced audit, workstation baseline and firewall, screen lock, WinRM restriction, drive mappings |
@@ -44,8 +44,8 @@ OPNsense (FW01) routes and filters between all segments. Full details: [architec
 - [docs/architecture.md](docs/architecture.md) — the current design
 - `evidence/` — validation for each phase: check, command, expected and actual result, with output and screenshots
 - `scripts/` — PowerShell used to build the environment; idempotent and without secrets
-- `incidents/` — troubleshooting case studies, including [INC002](incidents/INC002-apipa-dhcp-relay.md), a real DHCP fault from the build
+- `incidents/` — troubleshooting case studies, including two real faults from the build: [INC002](incidents/INC002-apipa-dhcp-relay.md) (DHCP blocked by the firewall) and [INC008](incidents/INC008-gpupdate-computer-policy-hang.md) (a hung Group Policy refresh)
 
 ## Planned
 
-Remaining phases cover delegation, a restrictive firewall policy, Windows LAPS, backup and recovery validation, audit verification and eleven documented incidents.
+Remaining phases cover delegation, Windows LAPS, a second workstation, backup and recovery validation, audit verification and eleven documented incidents.

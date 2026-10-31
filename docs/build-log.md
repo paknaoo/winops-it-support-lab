@@ -175,10 +175,21 @@ From this phase all work runs from WKS-001, with DC01 managed over WinRM.
 
 ## Phase 12 — SMB shares, NTFS permissions and AGDLP
 
-**Date:** 2026-10-30 · **Commit:** _to be added_ · **Evidence:** [phase-12-smb-ntfs-agdlp/validation.md](../evidence/phase-12-smb-ntfs-agdlp/validation.md)
+**Date:** 2026-10-30 · **Commit:** `1d8a8ac` · **Evidence:** [phase-12-smb-ntfs-agdlp/validation.md](../evidence/phase-12-smb-ntfs-agdlp/validation.md)
 
 - Created eight domain local groups and nested the department global groups into them with [`scripts/12-New-FileShareGroups.ps1`](../scripts/12-New-FileShareGroups.ps1): `DL_FS_Company_RW`, one `DL_FS_<department>_RW` per department and `DL_FS_Finance_RO` for management (**D-043**). The script ran on WKS-001 after a process-only execution policy change (LL-051).
 - Built the shares on FS01 with [`scripts/12-New-FileShares.ps1`](../scripts/12-New-FileShares.ps1), run from WKS-001 with `Invoke-Command -FilePath` (**D-048**): File Server role service, `D:\Shares` with inheritance from `D:\` removed, folders for Company and six departments, NTFS permissions that protect each department folder from deletion and renaming (**D-045**), and the shares `\\FS01\Company` and `\\FS01\Departments` with broad share permissions (**D-044**) and Access-Based Enumeration (**D-046**).
 - Created `GPO-USR-Drive-Mappings` on the Users OU: `P:` for the company share and `T:` for the department share, targeted by global group membership (**D-047**). Targeting checked from the XML report (LL-054).
 - Tested as three standard users from Finance, Sales and Management: tokens, mappings, write access, read-only access to Finance for management, folder protection and no access across departments. ABE hid every refusal (LL-049); a control test with ABE off and a new logon showed the NTFS denial (LL-050, LL-052).
 - Open: an extra explicit Administrators entry on the share folders, probably from `CREATOR OWNER` on `D:\` — harmless, to be verified.
+
+## Phase 13 — Restrictive firewall policy on FW01
+
+**Date:** 2026-10-31 · **Commit:** _to be added_ · **Evidence:** [phase-13-firewall-policy/validation.md](../evidence/phase-13-firewall-policy/validation.md) · **Incident:** [INC008](../incidents/INC008-gpupdate-computer-policy-hang.md)
+
+- Logged the TEMP-BUILD rules and recorded the real traffic in the Live View before writing any rule; the inventory found ADWS on TCP 9389, missing from the planned list (LL-056).
+- Created host, network and port aliases (**D-049**) and built explicit rules on USERS, SERVERS and MGMT, each ending in a logged `BLOCK: <interface> default deny` (**D-050**): AD services, RPC and SMB to their servers only; WinRM and ADWS only from WKS-001 (**D-051**); internet only over TCP 80/443, no QUIC (**D-052**); DNS and NTP to the outside only from DC01 (**D-053**); ICMP only inside the lab (**D-057**); MGMT reaches FW01 only (**D-055**).
+- Restricted the web GUI and SSH to MGMT and enabled SSH for root with an ED25519 key and passphrase only (**D-054**).
+- Cut over by disabling TEMP-BUILD, testing with new connections, then deleting it (**D-056**, LL-059). Functional tests from WKS-001, DC01 and FS01 passed; negative tests (public DNS, RDP, public NTP, internet ping, GUI and SSH from USERS, MGMT to the servers) were blocked and logged (LL-058, LL-060, LL-061).
+- Hit a real fault after the clean-up: `gpupdate` hung on computer policy. The Group Policy log ruled out the firewall; a restart fixed it; root cause not determined (**INC008**, LL-063).
+- BACKUP has no rules yet and blocks everything until Phase 16.

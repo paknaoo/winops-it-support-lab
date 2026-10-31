@@ -505,3 +505,93 @@
 **Alternatives considered:** Copying the script to FS01 through `C$` and running it there - rejected: leaves copies on servers and needs administrative shares. Changing the execution policy for the machine on WKS-001 now - rejected: a lasting change made ad hoc rather than by policy.
 
 **Consequences:** `-FilePath` sends the script's content as a script block, so the execution policy on FS01 does not apply. The process-scoped change ends when the window closes. Execution policy is not a security boundary; restricting what code may run is a task for AppLocker or WDAC, not for this setting.
+
+## D-049 - Firewall rules built on aliases
+
+**Context:** The restrictive policy replaces the TEMP-BUILD rules (D-007) with explicit rules on three interfaces. The same hosts and port sets appear in several rules.
+
+**Decision:** Rules refer only to aliases with a type prefix: `H_` for hosts (`H_DC01` 10.20.20.10, `H_FS01` 10.20.20.20, `H_WKS001` 10.20.10.100), `N_` for networks (`N_LAB` 10.20.0.0/16) and `P_` for port groups (`P_AD_TCP` 53, 88, 135, 389, 445, 464, 636, 3268, 3269; `P_AD_UDP` 53, 88, 123, 389, 464; `P_RPC_DYN` 49152–65535; `P_WEB` 80, 443; `P_ADMIN` 5985, 5986, 9389).
+
+**Alternatives considered:** Addresses and ports typed into each rule - rejected: a change of address or port means editing several rules, and a rule does not say what it is for.
+
+**Consequences:** A rule reads as intent ("USERS → H_DC01 on P_AD_TCP"). A host moving address or a port being added is one alias change. New hosts — WKS-002 (Phase 15), BK01 (Phase 16) — get an alias and reuse the existing port groups.
+
+## D-050 - An explicit, logged default-deny rule at the end of each interface
+
+**Context:** OPNsense blocks anything no rule passes, but that built-in rule appears in the log as *Default deny / state violation rule* for every interface alike.
+
+**Decision:** Each interface ends with its own block rule, `BLOCK: <interface> default deny`, with logging on. Pass rules are not logged, except the DHCP rule on USERS (D-026).
+
+**Alternatives considered:** Relying on the built-in default deny - rejected: the label does not name the interface or the policy. Logging pass rules too - rejected: the log would be dominated by normal traffic.
+
+**Consequences:** The Live View shows what was refused, by interface, which is what needs investigating. Allowed traffic is proven by functional tests, not by the log: a missing log line does not show that traffic passed (LL-061). Broadcast noise and QUIC appear in the log and are documented as expected (Phase 13 validation).
+
+## D-051 - Administrative ports to the servers only from WKS-001
+
+**Context:** D-035 restricts WinRM on the servers' own firewalls to WKS-001 (10.20.10.100). The traffic inventory showed that RSAT on WKS-001 also uses Active Directory Web Services on TCP 9389.
+
+**Decision:** On USERS, `P_ADMIN` (WinRM 5985/5986 and ADWS 9389) is passed only from `H_WKS001` to the SERVERS network. RDP to the servers is not passed from anywhere.
+
+**Alternatives considered:** WinRM from the whole USERS segment, relying on the host rule - rejected: one layer only. Leaving ADWS in the general AD port group - rejected: every workstation would reach the AD management interface that only the administration workstation needs.
+
+**Consequences:** Remote administration is limited in two layers, the network and the host (D-035). The DHCP reservation for WKS-001 (D-035) is now required by both. A second administration workstation needs its own alias and rule.
+
+## D-052 - Internet access only over TCP 80 and 443
+
+**Context:** Workstations and servers need the internet for Windows Update, Defender and browsing. Under TEMP-BUILD they could reach any port.
+
+**Decision:** USERS and SERVERS may reach destinations outside `N_LAB` only on TCP `P_WEB` (80, 443). QUIC (UDP 443) is not allowed.
+
+**Alternatives considered:** Allowing UDP 443 as well - rejected: it adds a second protocol to every web connection that the firewall cannot inspect as easily, with no benefit in this lab. Blocking port 80 - rejected: some update and certificate-revocation traffic still uses HTTP.
+
+**Consequences:** Clients try QUIC first and fall back to TCP 443; HTTPS works (status 200). The rejected QUIC packets are logged as expected noise.
+
+## D-053 - DNS and NTP to the internet only from DC01
+
+**Context:** The domain resolves names through DC01, which forwards to Unbound on FW01 (D-011), and takes its time from DC01 as the PDC (D-014).
+
+**Decision:** On SERVERS, DC01 alone may send DNS to FW01 (TCP/UDP 53) and NTP to the internet (UDP 123). Workstations reach DNS and NTP only on DC01 (`P_AD_UDP`). Direct DNS to public resolvers and NTP to public servers are blocked.
+
+**Alternatives considered:** Allowing outbound DNS and NTP from all hosts - rejected: hosts could bypass the domain's resolver and time hierarchy, and DNS to the internet is a common channel for getting round other controls.
+
+**Consequences:** Name resolution and time follow one path that can be logged and troubleshot (INC003, INC011 in Phase 19). A host configured with a public DNS server fails visibly instead of working around DC01.
+
+## D-054 - Web GUI and SSH on MGMT only; SSH by key only
+
+**Context:** The web GUI listened on every interface (a known gap recorded during the build), so any segment could reach the login page, protected only by the build-time rules.
+
+**Decision:** The web GUI and SSH listen only on MGMT (10.20.40.254). SSH is enabled for administration and inspection, with password login off; root logs in with an ED25519 key protected by a passphrase. The private key stays on the host and never enters the repository.
+
+**Alternatives considered:** Keeping SSH off - rejected: SSH gives a shell for checks such as `sockstat` and for recovery. Password login - rejected: open to guessing; a key with a passphrase needs both the file and the secret.
+
+**Consequences:** From USERS and SERVERS the GUI and SSH are unreachable twice over: blocked by the interface rules and not listening. Root login is a lab limitation; in production there would be a named administrator account with `sudo` and root login would be off. The key must be backed up with the host's other secrets.
+
+## D-055 - MGMT has no access to the lab segments
+
+**Context:** D-001 makes MGMT the host's way into the lab, for firewall administration. The *Default allow LAN* rules on MGMT allowed the host to reach every segment.
+
+**Decision:** The *Default allow LAN* rules on MGMT were removed. MGMT ends with `BLOCK: MGMT default deny`; the automatic anti-lockout rules still allow the host to reach the GUI and SSH on FW01.
+
+**Alternatives considered:** Allowing the host to manage the Windows servers directly - rejected: it would bypass WKS-001 as the single administration point (D-030, D-035).
+
+**Consequences:** The host manages FW01 only; Windows administration happens on WKS-001. Monitoring from MGMT (repository 2) will need its own narrow rules, for example ICMP to the servers.
+
+## D-056 - Cutover procedure: inventory, explicit rules, disable, test, delete
+
+**Context:** Replacing an allow-all rule risks cutting off traffic nobody listed.
+
+**Decision:** The cutover followed five steps: log the TEMP-BUILD rules and record the real traffic in the Live View; build the explicit rules above them; disable, not delete, TEMP-BUILD; run functional and negative tests with new connections; delete TEMP-BUILD only after the tests passed.
+
+**Alternatives considered:** Writing the policy from a planned port list and deleting TEMP-BUILD at once - rejected: the inventory found ADWS (9389), which the planned list missed (LL-056), and a disabled rule is a one-click rollback.
+
+**Consequences:** The temporary arrangement of D-007 is closed for USERS, SERVERS and MGMT. Existing connections survive a rule change because pf keeps their state, so tests after a cutover must open new connections (LL-059); in production a cutover belongs in a maintenance window.
+
+## D-057 - ICMP echo only inside the lab
+
+**Context:** Ping is the first diagnostic tool, but it has no business purpose towards the internet.
+
+**Decision:** USERS and SERVERS may send ICMP to `N_LAB` only. ICMP to the internet is blocked.
+
+**Alternatives considered:** ICMP everywhere - rejected: no lab task needs it, and outbound ICMP can carry data. No ICMP at all - rejected: troubleshooting inside the lab depends on it.
+
+**Consequences:** Ping works for diagnostics between segments, subject to each host's own firewall (servers drop echo by default, LL-046). Testing internet reachability uses HTTPS, not ping.
