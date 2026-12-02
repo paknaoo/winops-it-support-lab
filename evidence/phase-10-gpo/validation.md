@@ -181,6 +181,8 @@ Testing from DC01 after the fix ([screenshot](screenshots/phase10fix_pfirewall_d
 
 This is a direct consequence of *Apply local firewall rules: Yes* (D-036): built-in Windows rules admit traffic from any address regardless of the GPO. No change was made; the rules are to be disabled or restricted by GPO in Phase 13/14 (see D-036 update).
 
+**Update (Phase 14, 2026-12-02):** `GPO-WKS-Firewall` now has inbound Block rules for TCP 135 and TCP/UDP 7680, and Delivery Optimization is limited to HTTP downloads, so 7680 no longer listens (D-067, [Phase 14 validation](../phase-14-delegation-laps/validation.md)). The end-to-end test from a second workstation is planned for Phase 15.
+
 ## Output
 
 Selected output from the WKS-001 transcripts (prompts shortened).

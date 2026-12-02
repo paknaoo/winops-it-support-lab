@@ -42,7 +42,9 @@
 
 ## Open issues
 
-1. **Extra explicit Administrators entry — to be verified.** `D:\Shares\Company`, `D:\Shares\Departments` and each department folder carry `BUILTIN\Administrators:(F)` without `(I)` — an explicit entry for this folder only, which the script does not add. The likely cause: the folders were created while `D:\` still applied its default `CREATOR OWNER` entry, and Windows turned that entry into an explicit one for the folder's owner (Administrators). This is plausible but not confirmed. It does not widen access, because Administrators already have Full Control through inheritance. To confirm: `icacls D:\` (look for `CREATOR OWNER`) and `(Get-Acl D:\Shares\Company).Owner` on FS01.
+1. **Extra explicit Administrators entry — RESOLVED in Phase 14 (2026-12-02).** `D:\Shares\Company`, `D:\Shares\Departments` and each department folder carry `BUILTIN\Administrators:(F)` without `(I)` — an explicit entry for this folder only, which the script does not add. The likely cause: the folders were created while `D:\` still applied its default `CREATOR OWNER` entry, and Windows turned that entry into an explicit one for the folder's owner (Administrators). This is plausible but not confirmed. It does not widen access, because Administrators already have Full Control through inheritance. To confirm: `icacls D:\` (look for `CREATOR OWNER`) and `(Get-Acl D:\Shares\Company).Owner` on FS01.
+
+   *Resolution:* `D:\` has `CREATOR OWNER:(OI)(CI)(IO)(F)` and the folders' owner is `BUILTIN\Administrators`. A test folder on FS01 reproduced the entry and showed that disabling inheritance on the parent afterwards does not remove it (LL-077). The entry was removed from the eight folders; the inherited Full Control for Administrators remains and both shares are reachable (D-068, [Phase 14 validation](../phase-14-delegation-laps/validation.md)).
 
 ## Output
 

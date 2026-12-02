@@ -603,3 +603,145 @@ Once the Domain profile was configured in Advanced Security, the GPO report show
 **Change:** The network path was cleared by that evidence and the Live View, not by changing rules. A restart of WKS-001 fixed the symptom.
 
 **Takeaway:** For a hung `gpupdate`, read `Microsoft-Windows-GroupPolicy/Operational` first: event 5321 shows who asked for the refresh, 4004/8004 and 4005/8005 show whether computer and user processing started and finished, and 4016/5016 and 4017/5017 show each extension and system call. Test the network with another process that uses the same path before changing the firewall.
+
+## LL-064 — A DHCP server on a single DC can start unauthorised
+
+**Phase:** 14 · **Date:** 2026-11-25
+
+**What happened:** After a lab start, the DHCP Server on DC01 checked its authorisation in AD ten seconds after it started, before AD DS could answer. It logged 1059 and 1046 and ignored every client until its next check an hour later (1044). WKS-001 stayed on APIPA ([INC012](../incidents/INC012-dhcp-server-not-authorised-at-boot.md)).
+
+**Change:** The service now starts delayed (D-058).
+
+**Takeaway:** When one server holds AD DS and a service that depends on it, the order in which its own services start matters as much as the order of the machines. After a restart, check the DHCP server's System log for 1044 before blaming the network.
+
+## LL-065 — A prediction about the lease was wrong
+
+**Phase:** 14 · **Date:** 2026-12-01
+
+**What happened:** WKS-001 held a lease valid until 3 December, so the expectation was that it would keep its address even if DHCP did not answer at start-up. It came up on APIPA.
+
+**Change:** The result, not the expectation, was recorded; the client's behaviour was not investigated further.
+
+**Takeaway:** Write the prediction down before the test and compare. A wrong prediction is a finding, not something to explain away.
+
+## LL-066 — The OPNsense shell is csh
+
+**Phase:** 14 · **Date:** 2026-11-25
+
+**What happened:** Collecting FW01 logs, shell commands written in sh style failed: the root shell on OPNsense is csh, where variables are set with `set name=value`, and `#` does not start a comment at the interactive prompt. A FW01 command was also typed once into a Windows prompt.
+
+**Takeaway:** Commands for FW01 belong in the SSH session, written for csh. Check the prompt before pasting.
+
+## LL-067 — A grep for DHCP ports caught FW01's own DHCP client
+
+**Phase:** 14 · **Date:** 2026-11-25
+
+**What happened:** Searching the FW01 filter log for port 67 also returned FW01's own DHCP traffic on the WAN interface (`vmx0`), where it is a DHCP client of VMware NAT.
+
+**Change:** The search was limited to the USERS interface, `vmx3`.
+
+**Takeaway:** Filter firewall logs by interface as well as by port.
+
+## LL-068 — No line in the DHCP log does not mean no request arrived
+
+**Phase:** 14 · **Date:** 2026-11-25
+
+**What happened:** The DHCP audit log on DC01 had no entries for the 48 requests the relay forwarded, and `Get-DhcpServerv4Statistics` counted one Discover since the server started. An unauthorised server ignores requests without logging them.
+
+**Change:** The relay log on FW01 and the server's System log were used instead.
+
+**Takeaway:** The DHCP audit log records what the server did, not what it received. To prove that requests reached the server, use the relay log or a capture.
+
+## LL-069 — The DHCP audit log is locked by the service
+
+**Phase:** 14 · **Date:** 2026-11-25
+
+**What happened:** `Copy-Item -FromSession` of `DhcpSrvLog-Wed.log` from DC01 failed: *the process cannot access the file because it is being used by another process*.
+
+**Change:** The file was read with `Get-Content` inside `Invoke-Command` and written locally.
+
+**Takeaway:** Log files held open by a service can usually still be read; read them rather than copy them.
+
+## LL-070 — The transcript ran in another window
+
+**Phase:** 14 · **Date:** 2026-11-25
+
+**What happened:** The first transcript of the incident day missed part of the work, because the commands were typed in a different PowerShell window from the one recording — the situation of LL-053 again.
+
+**Change:** A second transcript collected the key evidence again.
+
+**Takeaway:** Start the transcript in the window that will be used, and check with `whoami; hostname` that it is that window.
+
+## LL-071 — Stop-Computer -ComputerName uses RPC in Windows PowerShell 5.1
+
+**Phase:** 14 · **Date:** 2026-12-01
+
+**What happened:** `Stop-Computer -ComputerName` from WKS-001 did not work. In Windows PowerShell 5.1 it uses DCOM/RPC (WMI), which the lab's firewall policy blocks by design.
+
+**Change:** `Invoke-Command -ComputerName <server> { Stop-Computer -Force }` over WinRM.
+
+**Takeaway:** In a WinRM-only design, run remote commands inside `Invoke-Command`, not through cmdlets with their own `-ComputerName` transport.
+
+## LL-072 — One GUID, two names
+
+**Phase:** 14 · **Date:** 2026-12-01
+
+**What happened:** `dsacls` showed the delegated write of `member` as *Add/Remove self as member* — which would be a much smaller right — and the validated write to the DNS host name as *DNS Host Name Attributes*. Both are display names chosen by the tool for the same GUIDs.
+
+**Change:** The entries were checked with `Get-Acl` and the GUID (`bf9679c0-…` is the `member` attribute), and proven with a functional test: the help desk added another user to `GG_FINANCE`.
+
+**Takeaway:** For AD permissions, trust the GUID and a functional test over a tool's display name.
+
+## LL-073 — A password set once without confirmation cannot be checked
+
+**Phase:** 14 · **Date:** 2026-12-01
+
+**What happened:** `adm-sophie.clarke` was locked out after five failed logons ([INC001](../incidents/INC001-locked-account.md)). Her password had been set with a single `Read-Host -AsSecureString`, so whether the mistake was made at the reset or at logon could not be told.
+
+**Change:** The new password was entered twice and compared before it was applied.
+
+**Takeaway:** When setting a password for someone else, always confirm it. Five attempts against an unknown typo end in a lockout.
+
+## LL-074 — Not every msLAPS attribute is confidential
+
+**Phase:** 14 · **Date:** 2026-12-01
+
+**What happened:** As help desk, `msLAPS-PasswordExpirationTime` was visible on FS01 too; only `msLAPS-EncryptedPassword` was hidden.
+
+**Takeaway:** The expiry time is readable by any authenticated user. Test LAPS permissions on the attribute that holds the secret, not on the first `msLAPS-*` attribute at hand.
+
+## LL-075 — Windows LAPS refuses silently
+
+**Phase:** 14 · **Date:** 2026-12-01
+
+**What happened:** As help desk, `Get-LapsADPassword -Identity FS01` inside `try … catch` returned nothing and raised no error. Without read permission the attribute is simply not there.
+
+**Takeaway:** As with Access-Based Enumeration (LL-049), "nothing" is the answer for no access. A LAPS call that returns nothing is a permissions question first.
+
+## LL-076 — Files from the Shared Folder carry no mark of the web
+
+**Phase:** 14 · **Date:** 2026-12-02
+
+**What happened:** A script copied through the VMware Shared Folder had no `Zone.Identifier` stream, so RemoteSigned treated it as local and ran it. The first execution policy test proved nothing.
+
+**Change:** The test was repeated with `ZoneId=3` written to the stream by hand.
+
+**Takeaway:** Check the precondition of a negative test: `Get-Item <file> -Stream Zone.Identifier` before testing RemoteSigned.
+
+## LL-077 — CREATOR OWNER leaves an explicit entry behind
+
+**Phase:** 14 · **Date:** 2026-12-02
+
+**What happened:** A test folder on FS01 showed that a new folder under a parent with `CREATOR OWNER` gets an explicit entry for its owner, and that protecting the parent's ACL afterwards does not remove it. This explained the Phase 12 open issue.
+
+**Change:** The entry was removed from the share folders (D-068); the share script is to set `D:\Shares`' ACL before creating children.
+
+**Takeaway:** Set the parent's ACL first, then create the children. Reproduce an unexplained ACL entry in a test folder before changing the real ones.
+
+## LL-078 — A refused operation can give a misleading message
+
+**Phase:** 14 · **Date:** 2026-12-01
+
+**What happened:** The help desk's attempt to create a computer in `OU=Servers` failed with *A required attribute is missing*, not with an access error. No object was created.
+
+**Takeaway:** Record the message as it is and check the outcome; do not invent the reason behind a misleading error. Here the outcome — no object — is what proves the delegation.

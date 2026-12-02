@@ -185,7 +185,7 @@ From this phase all work runs from WKS-001, with DC01 managed over WinRM.
 
 ## Phase 13 — Restrictive firewall policy on FW01
 
-**Date:** 2026-10-31 · **Commit:** _to be added_ · **Evidence:** [phase-13-firewall-policy/validation.md](../evidence/phase-13-firewall-policy/validation.md) · **Incident:** [INC008](../incidents/INC008-gpupdate-computer-policy-hang.md)
+**Date:** 2026-10-31 · **Commit:** `59199af` · **Evidence:** [phase-13-firewall-policy/validation.md](../evidence/phase-13-firewall-policy/validation.md) · **Incident:** [INC008](../incidents/INC008-gpupdate-computer-policy-hang.md)
 
 - Logged the TEMP-BUILD rules and recorded the real traffic in the Live View before writing any rule; the inventory found ADWS on TCP 9389, missing from the planned list (LL-056).
 - Created host, network and port aliases (**D-049**) and built explicit rules on USERS, SERVERS and MGMT, each ending in a logged `BLOCK: <interface> default deny` (**D-050**): AD services, RPC and SMB to their servers only; WinRM and ADWS only from WKS-001 (**D-051**); internet only over TCP 80/443, no QUIC (**D-052**); DNS and NTP to the outside only from DC01 (**D-053**); ICMP only inside the lab (**D-057**); MGMT reaches FW01 only (**D-055**).
@@ -193,3 +193,14 @@ From this phase all work runs from WKS-001, with DC01 managed over WinRM.
 - Cut over by disabling TEMP-BUILD, testing with new connections, then deleting it (**D-056**, LL-059). Functional tests from WKS-001, DC01 and FS01 passed; negative tests (public DNS, RDP, public NTP, internet ping, GUI and SSH from USERS, MGMT to the servers) were blocked and logged (LL-058, LL-060, LL-061).
 - Hit a real fault after the clean-up: `gpupdate` hung on computer policy. The Group Policy log ruled out the firewall; a restart fixed it; root cause not determined (**INC008**, LL-063).
 - BACKUP has no rules yet and blocks everything until Phase 16.
+
+## Phase 14 — Delegation, Windows LAPS and closing earlier gaps
+
+**Dates:** 2026-11-25, 2026-12-01, 2026-12-02 · **Commit:** _to be added_ · **Evidence:** [phase-14-delegation-laps/validation.md](../evidence/phase-14-delegation-laps/validation.md) · **Incidents:** [INC012](../incidents/INC012-dhcp-server-not-authorised-at-boot.md), [INC001](../incidents/INC001-locked-account.md)
+
+- A lab start on 2026-11-25 left WKS-001 on APIPA: the DHCP Server on DC01 had checked its authorisation before AD DS was ready and ignored clients for an hour. Investigated through the FW01 filter and relay logs and the DC01 event log, reproduced on 2026-12-01 and fixed by starting the service delayed (**D-058**, **INC012**, LL-064 – LL-070).
+- Created `GG_IT_SYSADMINS`, nested in `GG_IT_HELPDESK`, and placed the four `adm-` accounts in their role groups (**D-059**). Delegated password reset, unlock and force change on `OU=Users` and membership of the six department groups to the help desk (**D-060**); set the machine account quota to 0 and delegated computer accounts per OU (**D-061**). All with [`scripts/14-Set-ADDelegation.ps1`](../scripts/14-Set-ADDelegation.ps1); tested positively and negatively as `adm-ewan.campbell`, with the audit trail on DC01 (LL-072, LL-078).
+- Extended the schema for Windows LAPS (approved, irreversible), set AD permissions per OU and created `GPO-WKS-LAPS` and `GPO-SRV-LAPS` with [`scripts/14-New-LapsGpos.ps1`](../scripts/14-New-LapsGpos.ps1): passwords backed up to AD, encrypted, decryptable by the help desk for workstations and by systems administration for servers (**D-062**, **D-063**). Role tests and a forced rotation passed; the Domain Admin cannot decrypt (LL-074, LL-075).
+- `adm-sophie.clarke` was locked out during the tests; investigated from the DC01 Security log and resolved by the break-glass account (**INC001**, LL-073).
+- Closed gaps from Phases 10–13: machine inactivity limit for every account (**D-064**), RemoteSigned on workstations by GPO (**D-065**, LL-076), NetBIOS over TCP/IP disabled (**D-066**), inbound TCP 135 and 7680 blocked on workstations (**D-067**), and the unexplained Administrators entry on the share folders traced to `CREATOR OWNER` and removed (**D-068**, LL-077).
+- Open: the share script still creates that entry until it is changed (D-068); the end-to-end test of D-067 needs WKS-002 (Phase 15).

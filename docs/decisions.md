@@ -595,3 +595,113 @@
 **Alternatives considered:** ICMP everywhere - rejected: no lab task needs it, and outbound ICMP can carry data. No ICMP at all - rejected: troubleshooting inside the lab depends on it.
 
 **Consequences:** Ping works for diagnostics between segments, subject to each host's own firewall (servers drop echo by default, LL-046). Testing internet reachability uses HTTPS, not ping.
+
+## D-058 - DHCP Server on DC01 starts delayed
+
+**Context:** DC01 is the only domain controller and also the DHCP server. On a lab start the DHCP Server service checked its authorisation in AD before AD DS was ready, marked itself unauthorised and ignored all clients until its next check an hour later. This happened on 2026-11-25 and again on 2026-12-01 ([INC012](../incidents/INC012-dhcp-server-not-authorised-at-boot.md)).
+
+**Decision:** The DHCP Server service on DC01 starts as *Automatic (Delayed Start)*. The operating rule stays: start the workstations only when DC01 is fully up.
+
+**Alternatives considered:** Start-order discipline alone - rejected: the fault happened on DC01 itself, between two of its own services, whatever the order of the VMs. `Restart-Service DHCPServer` after every start - rejected as a permanent fix: a manual step that is easy to forget; it remains the quick workaround. DHCP failover with a second server - out of scope for a single-DC lab.
+
+**Consequences:** DHCP is unavailable for about 2.5 minutes after DC01 starts (2 min 32 s and 2 min 30 s in the two tests). A client that starts in that window gets an APIPA address briefly and recovers at its next retry, within minutes instead of an hour.
+
+## D-059 - Role groups for the adm- accounts
+
+**Context:** D-019 created separate `adm-` accounts with no privileged membership; their rights were to come from delegation in Phase 14.
+
+**Decision:** Two role groups carry the rights. `GG_IT_HELPDESK` holds the help desk role (the two IT support technicians); `GG_IT_SYSADMINS` holds systems administration (the systems administrator and the IT manager) and is a member of `GG_IT_HELPDESK`, so it inherits every help desk right. Delegations are granted to the groups only. Implemented in [`scripts/14-Set-ADDelegation.ps1`](../scripts/14-Set-ADDelegation.ps1).
+
+**Alternatives considered:** Rights granted directly to accounts - rejected: they cannot be reviewed or moved when someone changes role. Domain Admins for the IT staff - rejected (D-019).
+
+**Consequences:** Rights follow the role, and a change of role is a change of membership. No `adm-` account is a Domain Admin. The built-in Administrator remains the break-glass account and is still used for configuration work such as the schema change in this phase.
+
+## D-060 - Help desk delegation scope
+
+**Context:** The common help desk calls are a forgotten password, a locked account and access to a department share.
+
+**Decision:** `GG_IT_HELPDESK` may, on user objects in `OU=Users` only: reset the password, read and write `lockoutTime` (unlock) and read and write `pwdLastSet` (must change password at next logon). It may write `member` on the six department groups (`GG_MANAGEMENT`, `GG_FINANCE`, `GG_SALES`, `GG_OPERATIONS`, `GG_HR`, `GG_IT`) and on nothing else. Not delegated: `OU=Admin Accounts`, the built-in Administrator in `CN=Users`, the `GG_IT_*` role groups, the `DL_FS_*` resource groups and every other user attribute.
+
+**Alternatives considered:** Account Operators - rejected: a legacy group with broad rights over most user and group accounts in the domain. Full Control on `OU=Users` - rejected: far more than the calls need. Write `member` on all groups - rejected: the help desk could add itself to `GG_IT_SYSADMINS` or change resource groups directly.
+
+**Consequences:** The help desk cannot touch the `adm-` accounts or the role and resource groups (tested). Residual risk: the help desk can add any user — its members' own standard accounts included — to a department group and so reach that department's data. This is mitigated by audit: 4728 and 4729 name the `adm-` account that made the change.
+
+## D-061 - Computer accounts: quota 0, creation delegated per OU
+
+**Context:** D-029 left `ms-DS-MachineAccountQuota` at its default of 10 until delegation was in place.
+
+**Decision:** The quota is 0. `GG_IT_HELPDESK` may create and delete computer objects in `OU=Workstations`, and `GG_IT_SYSADMINS` in `OU=Servers`, with the rights a join needs on those objects: reset password, account restrictions, and validated writes to the DNS host name and service principal names.
+
+**Alternatives considered:** Keeping the quota at 10 - rejected: any domain user can create up to ten computer accounts, which are a known foothold for several attacks on AD. One group for both OUs - rejected: the help desk would control server accounts.
+
+**Consequences:** Joining a computer needs an `adm-` account with the right role: WKS-002 (Phase 15) is joined by the help desk, BK01 (Phase 16) by a systems administrator. The break-glass join of D-029 is no longer needed.
+
+## D-062 - Windows LAPS with backup to AD and encryption
+
+**Context:** The local administrator passwords on WKS-001 (`wksadmin`) and FS01 (Administrator) were set by hand at installation and never changed.
+
+**Decision:** Windows LAPS, built into Windows, manages those passwords. They are stored in AD and encrypted. The schema was extended with `Update-LapsADSchema` — an irreversible change, made with explicit approval.
+
+**Alternatives considered:** Legacy Microsoft LAPS (MSI) - rejected: deprecated, and it stores the password in a clear-text attribute. No LAPS - rejected: hand-set local passwords are rarely changed and are often the same on many machines.
+
+**Consequences:** Every managed machine has a unique local administrator password that rotates every 30 days and after use. The DSRM password on DC01 is not managed; Windows LAPS can do this on domain controllers, as a possible later extension. DC01 has no backup of the extended schema until Phase 17.
+
+## D-063 - LAPS policy per tier
+
+**Context:** Help desk staff need workstation passwords; server passwords belong to systems administration.
+
+**Decision:** Two GPOs, [`GPO-WKS-LAPS`](../scripts/14-New-LapsGpos.ps1) on Workstations (managed account `wksadmin`, decryptor `GG_IT_HELPDESK`) and `GPO-SRV-LAPS` on Servers (built-in Administrator, decryptor `GG_IT_SYSADMINS`). Each decryptor is written as a SID. The AD permissions to read and reset the passwords are granted per OU to the same group. Both use 20 characters, full complexity, 30 days and a history of 6.
+
+**Alternatives considered:** One GPO with one decryptor - rejected: the help desk could read server passwords. The default decryptor, Domain Admins - rejected: no separation of roles.
+
+**Consequences:** A password is protected twice: the AD read permission on the attribute and the right to decrypt it. A Domain Admin can read the encrypted attribute but gets `Unauthorized` when decrypting (tested). That is accountability, not a security boundary: a Domain Admin can add itself to the decryptor group, and the change is logged.
+
+## D-064 - Machine inactivity limit for every account
+
+**Context:** D-037 locks the screen through a user policy on `OU=Users`. The `adm-` accounts, the built-in Administrator and local accounts are outside that OU and were not covered.
+
+**Decision:** `GPO-CMP-Inactivity-Lock` sets *Interactive logon: Machine inactivity limit* to 900 seconds and is linked to Workstations, Servers and Domain Controllers. It was created with PowerShell, the setting was made in GPMC (D-031) and checked in the XML report, and only then was it linked.
+
+**Alternatives considered:** Linking `GPO-USR-Screen-Lock` to `OU=Admin Accounts` too - rejected: it would not cover the built-in Administrator in `CN=Users` or local accounts. Moving the built-in Administrator into an OU - rejected: no benefit over a computer setting.
+
+**Consequences:** Any unattended session locks after 15 minutes, on every machine and for every account. Staff keep the 10-minute user lock of D-037, which comes first. The gap recorded in D-037 is closed.
+
+## D-065 - Execution policy RemoteSigned on workstations by GPO
+
+**Context:** Windows 11 defaults to Restricted, so scripts on WKS-001 ran with a process-scoped Bypass (D-048).
+
+**Decision:** `GPO-WKS-Security-Baseline` turns on script execution with the policy RemoteSigned. Servers keep their default, RemoteSigned.
+
+**Alternatives considered:** AllSigned - rejected: the lab has no code-signing certificate. Unrestricted - rejected: downloaded scripts would run with only a warning.
+
+**Consequences:** Local scripts run; scripts marked as downloaded must be unblocked deliberately. Machine policy takes precedence over every other scope, so the process-scoped Bypass of D-048 no longer overrides it. As D-048 says, execution policy is not a security boundary.
+
+## D-066 - NetBIOS over TCP/IP disabled
+
+**Context:** Name resolution in the domain uses DNS only (D-025). NetBIOS broadcasts filled the firewall log (Phase 13) and NetBIOS name service is open to spoofing on the local segment.
+
+**Decision:** NetBIOS over TCP/IP is disabled: on USERS through the DHCP vendor class *Microsoft Windows 2000 Options*, option 001 = 2, and on DC01 and FS01, which have static addresses, on the network adapter.
+
+**Alternatives considered:** Leaving it enabled - rejected: broadcast noise and a spoofing surface with no use in the lab. Setting each workstation's adapter by hand - rejected: not central, and new workstations would be missed.
+
+**Consequences:** Names are resolved by DNS only; the DC locator, secure channels, SMB by short name and Group Policy were tested afterwards. UDP 137/138 no longer appear in the FW01 log. New DHCP clients get the setting automatically; BK01, with a static address, will need the adapter setting.
+
+## D-067 - Inbound TCP 135 and TCP/UDP 7680 blocked on workstations
+
+**Context:** Built-in local rules accepted TCP 135 (Remote Assistance DCOM-In) and TCP/UDP 7680 (Delivery Optimization) on workstations from anywhere (D-036 update). OPNsense blocks them between segments since Phase 13, but not inside USERS.
+
+**Decision:** `GPO-WKS-Firewall` has three inbound Block rules on all profiles: `WKS-Block-RPC-EPM-In` (TCP 135), `WKS-Block-DO-TCP-In` and `WKS-Block-DO-UDP-In` (7680). A Block rule takes precedence over the local Allow rules, which stay in place (D-036). `GPO-WKS-Security-Baseline` sets Delivery Optimization to HTTP-only downloads (`DODownloadMode` 0).
+
+**Alternatives considered:** *Apply local firewall rules: No* - rejected: it would drop every local rule at once, including ones that applications need. Disabling the built-in rules on each workstation - rejected: not central, and every new workstation would arrive with them enabled.
+
+**Consequences:** No inbound RPC or DCOM to workstations: Remote Assistance, remote WMI and remote Computer Management to workstations are not available. This is accepted, because workstations are not managed or monitored over RPC. Port 7680 no longer listens. The end-to-end test from a second workstation is planned for Phase 15. This closes the D-036 update.
+
+## D-068 - Share folders without an explicit owner entry
+
+**Context:** Phase 12 found an explicit `BUILTIN\Administrators:(F)` on each share folder that the script did not set. It comes from `CREATOR OWNER` on `D:\`: when a folder is created, that entry becomes an explicit entry for the folder's owner, and disabling inheritance on the parent later does not remove it (LL-077).
+
+**Decision:** The entry was removed from the eight share folders with `icacls /remove:g`. [`scripts/12-New-FileShares.ps1`](../scripts/12-New-FileShares.ps1) is to be changed so that `D:\Shares` gets its protected ACL before any subfolder is created.
+
+**Alternatives considered:** Leaving the entry - rejected: harmless today, but an ACL that no script or document explains is the kind of entry that hides a real change later. Removing `CREATOR OWNER` from `D:\` - rejected: the root of the volume is not where the share model is defined.
+
+**Consequences:** The share folders now carry only the entries of D-043 and D-045 plus inherited SYSTEM and Administrators. Until the script is changed, a rebuild from it recreates the entry.

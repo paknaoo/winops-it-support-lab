@@ -102,16 +102,16 @@ Traffic between hosts in the same segment (for example workstation to workstatio
 | Resources | 2 GB RAM, 2 vCPU, 60 GB thin NVMe disk, UEFI with Secure Boot |
 | Network | e1000e (Intel 82574L) on `winops-servers`, MAC 00:50:56:23:6A:A6 |
 | IPv4 | 10.20.20.10/24, gateway 10.20.20.254 |
-| Roles | AD DS, DNS Server (Phase 05) |
+| Roles | AD DS, DNS Server (Phase 05), DHCP Server (Phase 08; service start delayed, D-058) |
 | DNS client | 10.20.20.10, then 127.0.0.1 (D-013) |
-| Management | Remote management enabled; remote desktop disabled |
+| Management | Remote management enabled; remote desktop disabled; NetBIOS over TCP/IP disabled on the adapter (D-066) |
 | Time | PDC emulator, syncs from `0/1/2.pool.ntp.org` (D-014); VMware time synchronisation fully disabled (D-009, D-015) |
 
 The e1000e adapter was chosen because Windows Setup includes its driver; vmxnet3 would need the VMware Tools driver during installation.
 
 IPv6 remains enabled in Windows on DC01, as Microsoft does not support disabling it on domain controllers. The lab is IPv4-only at the network level (D-004).
 
-**Recovery:** DC01 is not restored from VMware snapshots. A snapshot restore rolls the AD database back in time: every change since the snapshot is lost, including computer account password changes, which breaks the secure channel of domain members; with more than one DC it also causes USN rollback. The temporary snapshot allowed by D-016 was deleted before the first domain join in Phase 09. DC01 is protected by System State backup from Phase 17.
+**Recovery:** DC01 is not restored from VMware snapshots. A snapshot restore rolls the AD database back in time: every change since the snapshot is lost, including computer account password changes, which breaks the secure channel of domain members; with more than one DC it also causes USN rollback. The temporary snapshot allowed by D-016 was deleted before the first domain join in Phase 09. DC01 is protected by System State backup from Phase 17; until then it has no backup at all, including of the schema extended in Phase 14.
 
 ## FS01 — file server
 
@@ -124,9 +124,10 @@ IPv6 remains enabled in Windows on DC01, as Microsoft does not support disabling
 | Roles | File Server role service (`FS-FileServer`), Phase 12 |
 | Network | Intel 82574L on `winops-servers`, MAC 00:50:56:30:7C:1F |
 | IPv4 | 10.20.20.20/24, gateway 10.20.20.254, DNS 10.20.20.10 |
-| Management | Remote management only from WKS-001 (D-035); remote desktop disabled |
+| Management | Remote management only from WKS-001 (D-035); remote desktop disabled; NetBIOS over TCP/IP disabled on the adapter (D-066) |
+| Local administrator | Built-in Administrator, password managed by Windows LAPS; decryptable by `GG_IT_SYSADMINS` (D-063) |
 | Time | From DC01 through the domain hierarchy; VMware time synchronisation disabled |
-| GPOs | GPO-SRV-WinRM-Restriction, Default Domain Policy, GPO-Audit-Policy |
+| GPOs | GPO-SRV-WinRM-Restriction, GPO-SRV-LAPS, GPO-CMP-Inactivity-Lock, Default Domain Policy, GPO-Audit-Policy |
 
 ### File shares
 
@@ -158,6 +159,8 @@ NTFS model for a data folder (D-045):
 | `DL_FS_<share>_RO` | Folder, subfolders and files | Read & Execute (`(OI)(CI)(RX)`) | Read only |
 | SYSTEM, Administrators | Inherited from `D:\Shares` | Full Control | Administration and backup |
 
+No other explicit entries: the `CREATOR OWNER`-derived Administrators entry was removed in Phase 14 (D-068).
+
 Firewall: the built-in rules *File and Printer Sharing (Restrictive) (SMB-In)* (Domain profile) and *File Server Remote Management (SMB-In)* (any profile) allow TCP 445. OPNsense passes SMB only from USERS to FS01 (USERS rule 5).
 
 ## WKS-001 — administration workstation
@@ -168,11 +171,13 @@ Firewall: the built-in rules *File and Printer Sharing (Restrictive) (SMB-In)* (
 | OS | Windows 11 Enterprise Evaluation |
 | Resources | 4 GB RAM, 2 vCPU, 64 GB thin NVMe disk, UEFI with Secure Boot, vTPM with partial encryption (D-027) |
 | Network | Intel 82574L on `winops-users`, MAC 00:50:56:3A:15:9C; DHCP reservation 10.20.10.100 |
-| Local administrator | `wksadmin` (D-028); password managed by Windows LAPS from Phase 14 |
+| Local administrator | `wksadmin` (D-028); password managed by Windows LAPS, decryptable by `GG_IT_HELPDESK` (D-063) |
 | Time | From DC01 through the domain hierarchy; VMware time synchronisation disabled |
 | Tools | RSAT: AD DS, DNS, DHCP, Group Policy; PowerShell Remoting to the servers |
 | Role | Administration workstation and the single evidence collection point (D-030); the only source allowed to use WinRM on servers (D-035) |
-| Firewall | GPO-WKS-Firewall, configured only in Advanced Security (D-039): all profiles on, inbound Block, drop logging, ICMP from 10.20.0.0/16 (D-036) |
+| Firewall | GPO-WKS-Firewall, configured only in Advanced Security (D-039): all profiles on, inbound Block, drop logging, ICMP from 10.20.0.0/16 (D-036); inbound TCP 135 and TCP/UDP 7680 blocked (D-067) |
+| Scripts | Execution policy RemoteSigned by GPO (D-065) |
+| NetBIOS | Disabled through DHCP (D-066) |
 
 ## Evidence flow
 
@@ -201,7 +206,9 @@ Raw transcripts never enter `evidence/`; only trimmed output with shortened prom
 | NetBIOS name | `PAKNAOO` |
 | Functional level | Windows2025Forest / Windows2025Domain |
 | Domain controllers | DC01 — PDC emulator and schema master (single DC, holds all FSMO roles) |
-| Built-in Administrator | `PAKNAOO\Administrator`, kept as a break-glass account; named `adm-` accounts exist from Phase 07, with rights from Phase 14 |
+| Built-in Administrator | `PAKNAOO\Administrator`, kept as a break-glass account and still used for configuration work; also the only member of Schema Admins |
+| Schema | Extended for Windows LAPS on 2026-12-01 (D-062) |
+| Machine account quota | 0 — computer accounts are created by delegated roles (D-061) |
 
 ### OU structure
 
@@ -246,7 +253,8 @@ Access follows AGDLP: **A**ccounts → **G**lobal groups → **D**omain **L**oca
 | Group | Scope / type | Members |
 |---|---|---|
 | `GG_MANAGEMENT`, `GG_FINANCE`, `GG_SALES`, `GG_OPERATIONS`, `GG_HR`, `GG_IT` | Global, security | Users of each department |
-| `GG_IT_HELPDESK` | Global, security | Help desk role; delegated rights in Phase 14 |
+| `GG_IT_HELPDESK` | Global, security | Help desk role: `adm-ewan.campbell`, `adm-nadia.kowalski`, `GG_IT_SYSADMINS` (D-059) |
+| `GG_IT_SYSADMINS` | Global, security | Systems administration role: `adm-sophie.clarke`, `adm-jamie.robertson` (D-059) |
 | `DG_ALL_STAFF` | Universal, distribution | All 25 current staff |
 | `DL_FS_Company_RW` | Domain local, security | All six department `GG_*` groups |
 | `DL_FS_<department>_RW` (×6) | Domain local, security | `GG_<DEPARTMENT>` |
@@ -261,10 +269,25 @@ Domain local groups are in `OU=Security,OU=Groups` and are created by [`scripts/
 
 A membership change takes effect at the user's next logon (D-043).
 
+### Delegated administration
+
+Rights are granted to the role groups by [`scripts/14-Set-ADDelegation.ps1`](../scripts/14-Set-ADDelegation.ps1) and the Windows LAPS cmdlets. No `adm-` account is a member of a built-in privileged group; Account Operators is empty.
+
+| Role | Where | Rights |
+|---|---|---|
+| Help desk (`GG_IT_HELPDESK`) | User objects in `OU=Users` | Reset password; read/write `lockoutTime` (unlock) and `pwdLastSet` (must change at next logon) (D-060) |
+| Help desk | The six department `GG_*` groups | Read/write `member` (D-060) |
+| Help desk | `OU=Workstations` | Create and delete computers; on computers: reset password, account restrictions, validated writes to DNS host name and SPN (D-061) |
+| Help desk | `OU=Workstations` | Read and reset the Windows LAPS password; decryptor in `GPO-WKS-LAPS` (D-063) |
+| Systems administration (`GG_IT_SYSADMINS`) | Everything the help desk has, by nesting | — |
+| Systems administration | `OU=Servers` | Computer accounts as above; read and reset the Windows LAPS password; decryptor in `GPO-SRV-LAPS` |
+
+Not delegated: `OU=Admin Accounts`, the built-in Administrator, the `GG_IT_*` and `DL_FS_*` groups, and any other user attribute. Every delegated action is recorded on DC01 under the `adm-` account (events 4724, 4728/4729, 4741/4743, 4767).
+
 ### Account lifecycle
 
 - **Joiner:** account in the department OU, member of `GG_<department>` and `DG_ALL_STAFF`, must change password at first logon.
-- **Admin:** separate `adm-` account in Admin Accounts, no standing privileged group membership (D-019).
+- **Admin:** separate `adm-` account in Admin Accounts, no standing privileged group membership (D-019); rights through a role group (D-059). The help desk cannot reset or unlock `adm-` accounts; that is escalated (INC001).
 - **Leaver:** account disabled, moved to Disabled Objects and removed from all groups, but not deleted, so its SID and history remain available for audit. `peter.dunn` is created by the Phase 07 script directly in this end state.
 
 ## Group Policy
@@ -277,9 +300,12 @@ GPOs are created and linked with PowerShell; settings the GroupPolicy module can
 | GPO-Audit-Policy | Domain root | Advanced audit, process command lines, Script Block Logging, 256 MB Security log (D-033) |
 | Default Domain Controllers Policy | Domain Controllers | Unchanged |
 | GPO-SRV-WinRM-Restriction | Servers (FS01), Domain Controllers | WinRM (TCP 5985/5986) blocked from every address except WKS-001 (D-035) |
-| GPO-WKS-Security-Baseline | Workstations | Ten hardening settings and Windows Update (D-034) |
-| GPO-WKS-Firewall | Workstations | Firewall profiles, drop logging, lab ICMP — Advanced Security only (D-036, D-039) |
-| GPO-USR-Screen-Lock | Users | Password-protected screen saver after 600 s, not changeable (D-037) |
+| GPO-SRV-LAPS | Servers | Windows LAPS for the built-in Administrator; backup to AD, encrypted, decryptor `GG_IT_SYSADMINS` (D-063) |
+| GPO-CMP-Inactivity-Lock | Workstations, Servers, Domain Controllers | Machine inactivity limit 900 s for every account (D-064) |
+| GPO-WKS-Security-Baseline | Workstations | Ten hardening settings and Windows Update (D-034); execution policy RemoteSigned (D-065); Delivery Optimization HTTP-only (D-067) |
+| GPO-WKS-Firewall | Workstations | Firewall profiles, drop logging, lab ICMP — Advanced Security only (D-036, D-039); inbound Block for TCP 135 and TCP/UDP 7680 (D-067) |
+| GPO-WKS-LAPS | Workstations | Windows LAPS for `wksadmin`; backup to AD, encrypted, decryptor `GG_IT_HELPDESK` (D-063) |
+| GPO-USR-Screen-Lock | Users | Password-protected screen saver after 600 s, not changeable (D-037); the machine limit of D-064 covers accounts outside `OU=Users` |
 | GPO-USR-Drive-Mappings | Users | `P:` → `\\FS01\Company` for all; `T:` → own department folder, item-level targeting on `GG_*`, action Update (D-047) |
 
 ### Password and lockout policy
@@ -290,6 +316,19 @@ GPOs are created and linked with PowerShell; settings the GroupPolicy module can
 | Maximum age | None — no periodic expiry (NCSC guidance) |
 | Minimum age / history | 1 day / 24 passwords |
 | Lockout | 5 failed attempts → locked for 15 minutes; counter resets after 15 minutes; built-in Administrator included |
+
+### Windows LAPS
+
+| Setting | Workstations | Servers |
+|---|---|---|
+| Managed account | `wksadmin` | Built-in Administrator |
+| Backup | Active Directory, encrypted | Active Directory, encrypted |
+| Decryptor | `GG_IT_HELPDESK` (SID) | `GG_IT_SYSADMINS` (SID) |
+| Length / complexity | 20 / upper, lower, digits, specials | same |
+| Age / encrypted history | 30 days / 6 | same |
+| After use | Windows default: reset and log off after 24 hours | same |
+
+Domain controllers have no LAPS policy, so the DSRM password is not managed. Passwords are never displayed in evidence: validation uses metadata only, without `-AsPlainText`.
 
 ### Remote management access
 
@@ -317,10 +356,10 @@ External names are sent only to the forwarder 10.20.20.254 (Unbound on FW01); ro
 
 | Property | Value |
 |---|---|
-| Server | DC01 (10.20.20.10), authorised in AD |
+| Server | DC01 (10.20.20.10), authorised in AD; service *Automatic (Delayed Start)*, available about 2.5 minutes after DC01 starts (D-058) |
 | Relay | FW01, interface USERS → 10.20.20.10, agent information off (D-022) |
 | Scope | USERS 10.20.10.0/24, range .100–.199, lease 8 days (D-024) |
-| Options | 3 Router 10.20.10.254 · 6 DNS 10.20.20.10 (D-025) · 15 Domain `ad.paknaoo.test` |
+| Options | 3 Router 10.20.10.254 · 6 DNS 10.20.20.10 (D-025) · 15 Domain `ad.paknaoo.test` · vendor class *Microsoft Windows 2000 Options*: 001 Disable NetBIOS = 2 (D-066) |
 | DNS registration | As `PAKNAOO\svc-dhcp-dns`; zones accept secure updates only (D-023) |
 
 Reservation: 10.20.10.100 for WKS-001 (MAC 00-50-56-3a-15-9c), because the WinRM restriction depends on that address (D-035).
@@ -341,9 +380,9 @@ VMware does not set the time of DC01 at all (D-015).
 
 ## Lab operation
 
-- Start order: FW01 → DC01 → other servers → workstations.
+- Start order: FW01 → DC01 → other servers → workstations. Start workstations only when DC01 is fully up; DHCP answers about 2.5 minutes after DC01 starts (D-058, INC012).
 - At the start of each session: `w32tm /resync` on DC01.
-- Shut down cleanly (`Stop-Computer`); never suspend a VM.
+- Shut down cleanly; never suspend a VM. Remote shutdown of a server: `Invoke-Command -ComputerName <server> { Stop-Computer -Force }` (LL-071).
 
 ## Firewall log: expected entries
 
@@ -351,7 +390,7 @@ Blocked traffic that is logged but needs no rule (Phase 13 validation):
 
 | Traffic | Logged as | Why it is expected |
 |---|---|---|
-| NetBIOS UDP 137/138 broadcasts to `.255` from WKS-001 and DC01 | `BLOCK: USERS/SERVERS default deny` | FW01 receives the segment's broadcasts; NetBIOS over TCP/IP is to be disabled through DHCP in Phase 14 |
+| NetBIOS UDP 137/138 broadcasts to `.255` | `BLOCK: USERS/SERVERS default deny` | Until Phase 14 only; gone since NetBIOS over TCP/IP was disabled (D-066). A new entry points at a host without the setting |
 | QUIC, UDP 443 to the internet | `BLOCK: USERS default deny` | Not allowed (D-052); clients fall back to TCP 443 |
 | Single TCP packets with flags `RA`, `A`, `PA` or `FA` | `BLOCK: <IF> default deny` | Late packets after a state closed; only a blocked `S` points at a missing rule (LL-060) |
 
@@ -361,13 +400,14 @@ Blocked traffic that is logged but needs no rule (Phase 13 validation):
 - BACKUP has no firewall rules until BK01 is built in Phase 16.
 - Monitoring from MGMT (repository 2) has no rules yet; MGMT is blocked from every lab segment (D-055).
 - The OPNsense configuration after Phase 13 is to be exported to the host, outside the repository, in Phase 17.
-- Built-in local rules open TCP 135 (Remote Assistance DCOM-In) and TCP/UDP 7680 (Delivery Optimization) on workstations. Since Phase 13, OPNsense blocks these from other segments; inside USERS only the host firewall can close them (D-036 update; Phase 14).
-- `adm-` accounts and the built-in Administrator are outside `OU=Users`, so the screen lock does not apply to them (D-037; Phase 14).
-- `ms-DS-MachineAccountQuota` is at its default of 10 (D-029; Phase 14).
-- FS01's local Administrator password is the one set at installation and is the only known local credential until Windows LAPS in Phase 14.
+- DC01 has no backup until Phase 17; the schema has been extended for Windows LAPS since the last possible restore point.
+- The built-in Administrator is still used for configuration work, and is the only member of Schema Admins. Best practice keeps Schema Admins empty except during a schema change.
+- The DSRM password on DC01 is not managed by Windows LAPS (D-062).
+- A Domain Admin can grant itself LAPS decryption; this is logged, but it is accountability, not a boundary (D-063).
+- The help desk can add any user, including its members' own standard accounts, to a department group; mitigated by audit (D-060).
+- DHCP is unavailable for about 2.5 minutes after DC01 starts (D-058).
+- No Remote Assistance and no inbound RPC management on workstations (D-067). The end-to-end test of the 135/7680 block needs WKS-002 (Phase 15).
+- [`scripts/12-New-FileShares.ps1`](../scripts/12-New-FileShares.ps1) still creates the explicit Administrators entry on new share folders until it is changed (D-068).
 - SMB on FS01 is not limited by source at host level; the limit is the OPNsense USERS rule (Phase 12, Phase 13).
-- NetBIOS over TCP/IP is still enabled; its broadcasts appear in the firewall log (Phase 14).
-- The execution policy on WKS-001 is the Windows 11 default (Restricted); scripts run with a process-only Bypass until the policy is set in Phase 14 (D-048).
-- A user in two department groups would match two `T:` mappings; not tested (D-047).
-- An explicit `BUILTIN\Administrators:(F)` entry on the share folders, not added by the script, is still to be explained (Phase 12 open issue).
+- A user in two department groups would match two `T:` mappings; not tested (D-047, Phase 15).
 - Data on `D:\Shares` has no Shadow Copies or backup until Phase 16.
