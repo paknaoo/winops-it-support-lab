@@ -179,6 +179,19 @@ Firewall: the built-in rules *File and Printer Sharing (Restrictive) (SMB-In)* (
 | Scripts | Execution policy RemoteSigned by GPO (D-065) |
 | NetBIOS | Disabled through DHCP (D-066) |
 
+## WKS-002 — staff workstation
+
+| Property | Value |
+|---|---|
+| Hostname | `WKS-002.ad.paknaoo.test`, in `OU=Workstations`; joined by the help desk (D-061, D-071), owner `adm-ewan.campbell` |
+| OS | Windows 11 Enterprise Evaluation |
+| Resources | 4 GB RAM, 2 vCPU, 64 GB thin NVMe disk, UEFI with Secure Boot, vTPM with partial encryption (D-027) |
+| Network | Intel 82574L on `winops-users`, static MAC 00:50:56:3A:16:02 (D-069); DHCP reservation 10.20.10.101 |
+| Local administrator | `wksadmin`; password managed by Windows LAPS, decryptable by `GG_IT_HELPDESK` (D-063) |
+| Time | From DC01 through the domain hierarchy; VMware time synchronisation disabled in the `.vmx` |
+| Role | A staff workstation: no RSAT, not a WinRM source (`P_ADMIN` only from `H_WKS001`, D-051) |
+| Configuration | Group Policy only: the same six GPOs as WKS-001; nothing configured locally apart from `wksadmin` |
+
 ## Evidence flow
 
 ```text
@@ -281,6 +294,7 @@ Rights are granted to the role groups by [`scripts/14-Set-ADDelegation.ps1`](../
 | Help desk | `OU=Workstations` | Read and reset the Windows LAPS password; decryptor in `GPO-WKS-LAPS` (D-063) |
 | Systems administration (`GG_IT_SYSADMINS`) | Everything the help desk has, by nesting | — |
 | Systems administration | `OU=Servers` | Computer accounts as above; read and reset the Windows LAPS password; decryptor in `GPO-SRV-LAPS` |
+| `OWNER RIGHTS` | Computer objects in `OU=Workstations` and `OU=Servers` | Read Control only, so the creator of a computer object cannot change its permissions (D-070) |
 
 Not delegated: `OU=Admin Accounts`, the built-in Administrator, the `GG_IT_*` and `DL_FS_*` groups, and any other user attribute. Every delegated action is recorded on DC01 under the `adm-` account (events 4724, 4728/4729, 4741/4743, 4767).
 
@@ -288,6 +302,8 @@ Not delegated: `OU=Admin Accounts`, the built-in Administrator, the `GG_IT_*` an
 
 - **Joiner:** account in the department OU, member of `GG_<department>` and `DG_ALL_STAFF`, must change password at first logon.
 - **Admin:** separate `adm-` account in Admin Accounts, no standing privileged group membership (D-019); rights through a role group (D-059). The help desk cannot reset or unlock `adm-` accounts; that is escalated (INC001).
+- **Mover:** the help desk changes the department group. Mappings and `whoami /groups` can need a second logon (D-073); access through an open SMB session lasts until it is closed, so an urgent removal follows D-072 (INC007).
+- **Joining a workstation:** rename locally, then join with a help desk `adm-` account from an elevated window (D-071).
 - **Leaver:** account disabled, moved to Disabled Objects and removed from all groups, but not deleted, so its SID and history remain available for audit. `peter.dunn` is created by the Phase 07 script directly in this end state.
 
 ## Group Policy
@@ -306,7 +322,7 @@ GPOs are created and linked with PowerShell; settings the GroupPolicy module can
 | GPO-WKS-Firewall | Workstations | Firewall profiles, drop logging, lab ICMP — Advanced Security only (D-036, D-039); inbound Block for TCP 135 and TCP/UDP 7680 (D-067) |
 | GPO-WKS-LAPS | Workstations | Windows LAPS for `wksadmin`; backup to AD, encrypted, decryptor `GG_IT_HELPDESK` (D-063) |
 | GPO-USR-Screen-Lock | Users | Password-protected screen saver after 600 s, not changeable (D-037); the machine limit of D-064 covers accounts outside `OU=Users` |
-| GPO-USR-Drive-Mappings | Users | `P:` → `\\FS01\Company` for all; `T:` → own department folder, item-level targeting on `GG_*`, action Update (D-047) |
+| GPO-USR-Drive-Mappings | Users | `P:` → `\\FS01\Company` for all; `T:` → own department folder, item-level targeting on `GG_*`, action Update (D-047); a user in two departments gets one `T:` (D-047 update) |
 
 ### Password and lockout policy
 
@@ -362,7 +378,7 @@ External names are sent only to the forwarder 10.20.20.254 (Unbound on FW01); ro
 | Options | 3 Router 10.20.10.254 · 6 DNS 10.20.20.10 (D-025) · 15 Domain `ad.paknaoo.test` · vendor class *Microsoft Windows 2000 Options*: 001 Disable NetBIOS = 2 (D-066) |
 | DNS registration | As `PAKNAOO\svc-dhcp-dns`; zones accept secure updates only (D-023) |
 
-Reservation: 10.20.10.100 for WKS-001 (MAC 00-50-56-3a-15-9c), because the WinRM restriction depends on that address (D-035).
+Reservations: 10.20.10.100 for WKS-001 (MAC 00-50-56-3a-15-9c), because the WinRM restriction depends on that address (D-035); 10.20.10.101 for WKS-002 (MAC 00-50-56-3a-16-02). Every VM has a static MAC, so reservations survive a move or copy of the VM (D-069).
 
 USERS address plan: .1–.99 static and reservations, .100–.199 DHCP, .254 gateway. SERVERS, BACKUP and MGMT use static addresses.
 
@@ -401,13 +417,15 @@ Blocked traffic that is logged but needs no rule (Phase 13 validation):
 - Monitoring from MGMT (repository 2) has no rules yet; MGMT is blocked from every lab segment (D-055).
 - The OPNsense configuration after Phase 13 is to be exported to the host, outside the repository, in Phase 17.
 - DC01 has no backup until Phase 17; the schema has been extended for Windows LAPS since the last possible restore point.
-- The built-in Administrator is still used for configuration work, and is the only member of Schema Admins. Best practice keeps Schema Admins empty except during a schema change.
+- The built-in Administrator is still used for configuration work, including local administration on WKS-002, and is the only member of Schema Admins. Best practice keeps Schema Admins empty except during a schema change.
 - The DSRM password on DC01 is not managed by Windows LAPS (D-062).
 - A Domain Admin can grant itself LAPS decryption; this is logged, but it is accountability, not a boundary (D-063).
 - The help desk can add any user, including its members' own standard accounts, to a department group; mitigated by audit (D-060).
 - DHCP is unavailable for about 2.5 minutes after DC01 starts (D-058).
-- No Remote Assistance and no inbound RPC management on workstations (D-067). The end-to-end test of the 135/7680 block needs WKS-002 (Phase 15).
-- [`scripts/12-New-FileShares.ps1`](../scripts/12-New-FileShares.ps1) still creates the explicit Administrators entry on new share folders until it is changed (D-068).
+- No Remote Assistance and no inbound RPC management on workstations (D-067). The TCP 135 block is proven workstation to workstation; TCP/UDP 7680 only by policy state, because nothing listens on it.
 - SMB on FS01 is not limited by source at host level; the limit is the OPNsense USERS rule (Phase 12, Phase 13).
-- A user in two department groups would match two `T:` mappings; not tested (D-047, Phase 15).
+- A user in two department groups gets only one `T:` (D-047 update).
+- Changes to share permissions are not audited: the `File Share` audit subcategory is off (INC005, Phase 18).
+- With fast logon optimisation, group changes reach the local token and drive mappings one logon late; an open SMB session keeps its access until it is closed (D-072, D-073).
+- Clipboard from the host to WKS-002 does not work in a standard user's session (LL-087).
 - Data on `D:\Shares` has no Shadow Copies or backup until Phase 16.

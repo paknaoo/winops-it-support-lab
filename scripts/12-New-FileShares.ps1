@@ -18,6 +18,14 @@
     Access control is enforced by NTFS; Change (not Full) prevents permission changes over the network.
     Access-Based Enumeration is enabled on both shares.
 
+    Order matters (D-068, Phase 14): D:\ carries CREATOR OWNER (OI)(CI)(IO)(F). A folder created
+    while it still inherits from D:\ gets an EXPLICIT "BUILTIN\Administrators:(F)" (owner) entry,
+    and breaking inheritance later does not remove it. The script therefore:
+      1. creates D:\Shares and protects its ACL first,
+      2. only then creates the subfolders, which inherit from D:\Shares (no CREATOR OWNER),
+      3. removes such an explicit owner entry from subfolders if one exists
+         (folders built by an earlier version of this script).
+
 .NOTES
     Repo   : winops-it-support-lab / scripts
     Run on : FS01, remotely from WKS-001:
@@ -86,6 +94,27 @@ function Set-FolderRules {
     Write-Host "[+] ACL  $Path"
 }
 
+# Removes an explicit, this-folder-only Full Control entry for BUILTIN\Administrators - the
+# entry that CREATOR OWNER on D:\ leaves on folders created before D:\Shares was protected.
+# Inherited Administrators Full Control from D:\Shares is not touched. (D-068)
+function Remove-OwnerEntry {
+    param([string]$Path)
+    $dir = Get-Item -LiteralPath $Path
+    $acl = $dir.GetAccessControl('Access')
+    $extra = $acl.GetAccessRules($true, $false, [System.Security.Principal.NTAccount]) | Where-Object {
+        $_.IdentityReference.Value -eq 'BUILTIN\Administrators' -and
+        $_.InheritanceFlags -eq $if::None -and
+        $_.FileSystemRights -eq $fs::FullControl
+    }
+    if ($extra) {
+        foreach ($r in $extra) { $acl.RemoveAccessRuleSpecific($r) }
+        $dir.SetAccessControl($acl)
+        Write-Host "[-] ACE  $Path  explicit BUILTIN\Administrators:(F) removed"
+    } else {
+        Write-Host "[=] ACE  $Path  no explicit owner entry"
+    }
+}
+
 function New-ShareIfMissing {
     param([string]$Name, [string]$Path, [string]$Description)
     if (Get-SmbShare -Name $Name -ErrorAction SilentlyContinue) {
@@ -111,24 +140,31 @@ if ((Get-WindowsFeature FS-FileServer).Installed) {
 }
 
 # ---------------------------------------------------------------------------
-# 1. Folders
+# 1. Root folder, protected BEFORE any subfolder exists (D-068)
 # ---------------------------------------------------------------------------
-Write-Host "`n=== Folders ==="
+Write-Host "`n=== Root ==="
 New-FolderIfMissing $root
-New-FolderIfMissing "$root\Company"
-New-FolderIfMissing "$root\Departments"
-foreach ($d in $departments) { New-FolderIfMissing "$root\Departments\$d" }
 
-# ---------------------------------------------------------------------------
-# 2. NTFS permissions
-# ---------------------------------------------------------------------------
-Write-Host "`n=== NTFS ==="
-
-# Root: break inheritance from D:\ (removes default Users / Authenticated Users entries)
+# Break inheritance from D:\ (removes default Users / Authenticated Users and CREATOR OWNER entries)
 Set-FolderRules -Path $root -Protect -Rules @(
     (New-Rule 'NT AUTHORITY\SYSTEM'    $fs::FullControl $containerAndObject $pf::None),
     (New-Rule 'BUILTIN\Administrators' $fs::FullControl $containerAndObject $pf::None)
 )
+
+# ---------------------------------------------------------------------------
+# 2. Subfolders - now inherit only from the protected root
+# ---------------------------------------------------------------------------
+Write-Host "`n=== Folders ==="
+$subfolders = @("$root\Company", "$root\Departments") + ($departments | ForEach-Object { "$root\Departments\$_" })
+foreach ($p in $subfolders) { New-FolderIfMissing $p }
+
+# ---------------------------------------------------------------------------
+# 3. NTFS permissions on subfolders
+# ---------------------------------------------------------------------------
+Write-Host "`n=== NTFS ==="
+
+# Clean-up for folders created by the earlier version of this script (no-op on a fresh build)
+foreach ($p in $subfolders) { Remove-OwnerEntry $p }
 
 # Company: all staff via DL_FS_Company_RW
 Set-FolderRules -Path "$root\Company" -Rules (Get-DataFolderRules "$domain\DL_FS_Company_RW")
@@ -146,7 +182,7 @@ foreach ($d in $departments) {
 }
 
 # ---------------------------------------------------------------------------
-# 3. SMB shares
+# 4. SMB shares
 # ---------------------------------------------------------------------------
 Write-Host "`n=== SMB shares ==="
 New-ShareIfMissing -Name 'Company'     -Path "$root\Company"     -Description 'Company-wide share (P:)'

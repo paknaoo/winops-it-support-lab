@@ -745,3 +745,103 @@ Once the Domain profile was configured in Advanced Security, the GPO report show
 **What happened:** The help desk's attempt to create a computer in `OU=Servers` failed with *A required attribute is missing*, not with an access error. No object was created.
 
 **Takeaway:** Record the message as it is and check the outcome; do not invent the reason behind a misleading error. Here the outcome — no object — is what proves the delegation.
+
+## LL-079 — "Access is denied" during a join came from the local session
+
+**Phase:** 15 · **Date:** 2026-12-04
+
+**What happened:** The first `Add-Computer` on WKS-002 as `adm-ewan.campbell` failed with *Access is denied*. The obvious suspect was the new delegation. But no `WKS-002` object existed, DC01 had no 4741, 4771 or 4625 events, the account's `badPwdCount` was 0, and `NetSetup.LOG` had no entry for the attempt. The request had never reached the domain controller: the PowerShell window was not elevated.
+
+**Change:** The join was repeated from an elevated window and succeeded (D-071).
+
+**Takeaway:** Before blaming AD permissions for a failed join, check whether the request reached the DC — `NetSetup.LOG` on the client and the DC's Security log. No trace means a local cause.
+
+## LL-080 — A generated VMware MAC can change
+
+**Phase:** 15 · **Date:** 2026-12-04
+
+**What happened:** WKS-002 got a generated MAC (`00:0C:29:…`), unlike every other lab VM. A DHCP reservation was created for it before this was noticed.
+
+**Change:** A static `00:50:56` address was set with *Generate*, and the reservation re-created (D-069).
+
+**Takeaway:** Check `addressType` in the `.vmx` of every new VM before creating a reservation. `00:0C:29` is generated and can change; the *Generate* button writes a static address.
+
+## LL-081 — An idempotent old script succeeds without complaint
+
+**Phase:** 15 · **Date:** 2026-12-03
+
+**What happened:** The first run of the fixed share script used the old copy still in the exchange folder. It finished without errors, because it only re-applied the same rules. The old section order in the output gave it away.
+
+**Change:** The new version was copied, identified with `Select-String` on a function name, and run again.
+
+**Takeaway:** Confirm which version of a script is about to run — a known string, a hash or the date — before running it. A rerun of an idempotent script proves nothing about a fix.
+
+## LL-082 — Cached logons and fresh tickets show different group membership
+
+**Phase:** 15 · **Date:** 2026-12-04
+
+**What happened:** In INC007, Liam's logon after he was added to `GG_FINANCE` was a cached logon (Logon Type 11). `whoami /groups` and the drive mappings showed his old groups, yet FS01 let him into Finance, because the Kerberos tickets fetched at that logon carried the new group.
+
+**Takeaway:** With fast logon optimisation, the local view (`whoami /groups`, `T:`) and the network view (what the file server allows) can disagree for one logon. Check both, and check the logon type in event 4624.
+
+## LL-083 — Removing a group did not end access; closing the session did
+
+**Phase:** 15 · **Date:** 2026-12-04
+
+**What happened:** After Liam was removed from `GG_FINANCE`, he could still read Finance eight minutes later in the same session. The prediction was that, after his SMB session was closed, the old Kerberos ticket would let the client reconnect with the old access. It did not: access ended when the session was closed.
+
+**Change:** The result, not the prediction, is recorded; the mechanism was not investigated. D-072 describes the revocation steps.
+
+**Takeaway:** Test what revocation really does in the environment, and write down the prediction first — it was wrong here, as in LL-046 and LL-065.
+
+## LL-084 — The creator of a computer object owns it
+
+**Phase:** 15 · **Date:** 2026-12-04
+
+**What happened:** After the delegated join, `adm-ewan.campbell` was the owner of WKS-002, and as owner could grant himself rights on it that were never delegated.
+
+**Change:** `OWNER RIGHTS` with Read Control only on the computer OUs (D-070).
+
+**Takeaway:** Delegating object creation also delegates ownership of the objects created. Check the owner after the first delegated join, and restrict owner rights where the delegation is meant to be narrow.
+
+## LL-085 — An empty mS-DS-CreatorSID shows the account was not created through the quota
+
+**Phase:** 15 · **Date:** 2026-12-04
+
+**What happened:** WKS-002's computer object had no `mS-DS-CreatorSID`. That attribute is set only when a computer account is created under the machine account quota; an account created through a delegated right leaves it empty.
+
+**Takeaway:** `mS-DS-CreatorSID` is a quick check of how a computer account was created: set means the quota, empty means delegation or an administrator.
+
+## LL-086 — dsacls writes the reason for a failure to stderr
+
+**Phase:** 15 · **Date:** 2026-12-04
+
+**What happened:** Piped to `Select-Object -Last 3`, a refused `dsacls` showed only *The command failed to complete successfully.* The reason, *Access is denied.*, appeared only with `2>&1`.
+
+**Takeaway:** Capture both streams of native tools in evidence (`2>&1`), or the reason for a failure is lost.
+
+## LL-087 — Clipboard to WKS-002 in a standard user's session
+
+**Phase:** 15 · **Date:** 2026-12-04
+
+**What happened:** Copy and paste from the host into WKS-002 did not work in a standard user's session, even after the VMware Tools user process was started by hand. It worked in the administrator's session.
+
+**Change:** Not resolved. Workaround: switch user to the administrator to paste, then back.
+
+**Takeaway:** Record unresolved annoyances as known gaps rather than working around them silently.
+
+## LL-088 — Switch user rather than sign out when the session is part of the test
+
+**Phase:** 15 · **Date:** 2026-12-04
+
+**What happened:** INC007 depended on Liam's open SMB session and its tickets. Signing out to use another account would have ended exactly the state being tested.
+
+**Takeaway:** When the state of a session is part of the test, use *Switch user*, and note in the evidence which session each command ran in.
+
+## LL-089 — Share permission changes are not audited by default
+
+**Phase:** 15 · **Date:** 2026-12-04
+
+**What happened:** In INC005 the share permission had been changed, but FS01's Security log had no event 5143: the `File Share` audit subcategory is not enabled. The question "who changed it?" had no answer.
+
+**Takeaway:** Decide in advance which changes must be attributable, and check that the audit policy records them before an incident needs it. The decision on file share auditing is part of Phase 18.

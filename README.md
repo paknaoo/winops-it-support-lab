@@ -1,6 +1,6 @@
 # winops-it-support-lab
 
-> **Status: build in progress — Phase 14 of 20 complete.** This README is a placeholder until the build is finished. The [build log](docs/build-log.md) is the current record of progress.
+> **Status: build in progress — Phase 15 of 20 complete.** This README is a placeholder until the build is finished. The [build log](docs/build-log.md) is the current record of progress.
 
 ## Purpose
 
@@ -34,7 +34,8 @@ OPNsense (FW01) routes and filters between all segments. Full details: [architec
 | WKS-001 — Windows 11 | Joined to the domain; RSAT, the only WinRM source for servers, evidence collection point; local administrator password managed by Windows LAPS |
 | Group Policy | Password and lockout policy, advanced audit, workstation baseline and firewall, screen lock and machine inactivity limit, WinRM restriction, drive mappings, Windows LAPS |
 | FS01 — Windows Server 2025 Core | File server: `Company` and `Departments` shares with AGDLP permissions and Access-Based Enumeration |
-| BK01, WKS-002 | Planned |
+| WKS-002 — Windows 11 | Staff workstation joined by the help desk; configured by Group Policy alone |
+| BK01 | Planned |
 
 ## How this repository is organised
 
@@ -44,8 +45,8 @@ OPNsense (FW01) routes and filters between all segments. Full details: [architec
 - [docs/architecture.md](docs/architecture.md) — the current design
 - `evidence/` — validation for each phase: check, command, expected and actual result, with output and screenshots
 - `scripts/` — PowerShell used to build the environment; idempotent and without secrets
-- `incidents/` — troubleshooting case studies, including four real faults from the build: [INC001](incidents/INC001-locked-account.md) (a locked administrative account), [INC002](incidents/INC002-apipa-dhcp-relay.md) (DHCP blocked by the firewall), [INC008](incidents/INC008-gpupdate-computer-policy-hang.md) (a hung Group Policy refresh) and [INC012](incidents/INC012-dhcp-server-not-authorised-at-boot.md) (a DHCP server unauthorised after start-up)
+- `incidents/` — troubleshooting case studies, including four real faults from the build — [INC001](incidents/INC001-locked-account.md) (a locked administrative account), [INC002](incidents/INC002-apipa-dhcp-relay.md) (DHCP blocked by the firewall), [INC008](incidents/INC008-gpupdate-computer-policy-hang.md) (a hung Group Policy refresh), [INC012](incidents/INC012-dhcp-server-not-authorised-at-boot.md) (a DHCP server unauthorised after start-up) — and simulated faults: [INC005](incidents/INC005-share-permission-read-only.md) (a read-only share) and [INC007](incidents/INC007-wrong-group-membership.md) (a wrong group membership)
 
 ## Planned
 
-Remaining phases cover a second workstation, backup and recovery validation, audit verification and the remaining documented incidents.
+Remaining phases cover backup and recovery validation, audit verification and the remaining documented incidents.

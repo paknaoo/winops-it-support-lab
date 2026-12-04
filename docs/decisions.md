@@ -454,7 +454,7 @@
 
 **Alternatives considered:** Global groups directly on the ACLs (AGP) - rejected: every change to who may use a resource would mean editing ACLs on the server, and an ACL would not show which access level a group stands for. User accounts on ACLs - rejected: unmanageable, and access stays behind on files after people move or leave.
 
-**Consequences:** Changing access means changing a group membership, with no change on FS01. `DL_FS_Finance_RO` shows the benefit: management's read access to Finance is one membership, not a new ACL entry. A membership change takes effect at the user's next logon, because the groups are in the Kerberos ticket from logon (INC007 in Phase 19). Eight domain local groups exist for two shares; each new share or access level adds one.
+**Consequences:** Changing access means changing a group membership, with no change on FS01. `DL_FS_Finance_RO` shows the benefit: management's read access to Finance is one membership, not a new ACL entry. A membership change takes effect at the user's next logon, because the groups are in the Kerberos ticket from logon; an open SMB session can keep the old access after a removal (INC007, D-072). Eight domain local groups exist for two shares; each new share or access level adds one.
 
 ## D-044 - Broad share permissions, access controlled in NTFS
 
@@ -484,7 +484,7 @@
 
 **Alternatives considered:** One share per department - rejected: six shares to manage and six mappings that cannot share one drive letter. Leaving ABE off - rejected: the folder structure is visible to everyone and users try to open folders they cannot use.
 
-**Consequences:** A user without access gets no "access denied" message. The folder does not appear, PowerShell says the path does not exist and Explorer shows a network error with code `0x80004005` (check 19, LL-049). Help desk procedures must start a "missing folder" or "network error" call on these shares by checking group membership (INC005 in Phase 19).
+**Consequences:** A user without access gets no "access denied" message. The folder does not appear, PowerShell says the path does not exist and Explorer shows a network error with code `0x80004005` (check 19, LL-049). Help desk procedures must start a "missing folder" or "network error" call on these shares by checking group membership.
 
 ## D-047 - Drive mappings through Group Policy Preferences with item-level targeting
 
@@ -494,7 +494,7 @@
 
 **Alternatives considered:** One GPO per department OU - rejected: six GPOs for one setting, and mappings would follow the OU instead of the group membership that also grants access. A logon script - rejected: harder to read and audit than preferences. The Replace action - rejected: it deletes and recreates the drive at every policy refresh.
 
-**Consequences:** Mapping follows group membership, the same thing that grants access. Targeting uses the global groups, while NTFS uses the domain local groups (D-043). The targeting must be checked by group name in the XML report, because the group search in the editor also matched `GG_IT_HELPDESK` for `GG_IT` (LL-054). *Remove this item when it is no longer applied* is off, so a drive is not removed automatically when a user leaves a group; how a mover's old `T:` behaves is part of INC004 and INC007 in Phase 19. A user in two department groups would match two `T:` items; this case was not tested.
+**Consequences:** Mapping follows group membership, the same thing that grants access. Targeting uses the global groups, while NTFS uses the domain local groups (D-043). The targeting must be checked by group name in the XML report, because the group search in the editor also matched `GG_IT_HELPDESK` for `GG_IT` (LL-054). *Remove this item when it is no longer applied* is off, so a drive is not removed automatically when a user leaves a group; how a mover's old `T:` behaves is part of INC004 in Phase 19. For a user in two department groups, see the D-047 update.
 
 ## D-048 - Server-side scripts run with Invoke-Command -FilePath
 
@@ -554,7 +554,7 @@
 
 **Alternatives considered:** Allowing outbound DNS and NTP from all hosts - rejected: hosts could bypass the domain's resolver and time hierarchy, and DNS to the internet is a common channel for getting round other controls.
 
-**Consequences:** Name resolution and time follow one path that can be logged and troubleshot (INC003, INC011 in Phase 19). A host configured with a public DNS server fails visibly instead of working around DC01.
+**Consequences:** Name resolution and time follow one path that can be logged and troubleshot (INC003 in Phase 19, INC011 in Phase 17). A host configured with a public DNS server fails visibly instead of working around DC01.
 
 ## D-054 - Web GUI and SSH on MGMT only; SSH by key only
 
@@ -705,3 +705,67 @@
 **Alternatives considered:** Leaving the entry - rejected: harmless today, but an ACL that no script or document explains is the kind of entry that hides a real change later. Removing `CREATOR OWNER` from `D:\` - rejected: the root of the volume is not where the share model is defined.
 
 **Consequences:** The share folders now carry only the entries of D-043 and D-045 plus inherited SYSTEM and Administrators. Until the script is changed, a rebuild from it recreates the entry.
+
+## D-068 update (2026-12-03) - Share script fixed
+
+**Change:** [`scripts/12-New-FileShares.ps1`](../scripts/12-New-FileShares.ps1) now has a `Root` section that creates `D:\Shares` and applies its protected ACL before any subfolder is created, and removes an explicit owner entry from the share folders if one is present (`Remove-OwnerEntry`).
+
+**Validation:** run against FS01 on 2026-12-03: sections in the order `Root` → `Folders` → `NTFS`, `no explicit owner entry` on all eight folders, shares unchanged ([Phase 15 validation](../evidence/phase-15-wks002/validation.md), checks 1–3). The gap recorded in D-068 is closed.
+
+## D-047 update (2026-12-04) - A user in two department groups
+
+**Finding:** with both `GG_SALES` and `GG_FINANCE` in his token, `liam.murray` got one `T:`, mapped to **Sales**. Finance was still reachable by its UNC path. The drive map items are ordered P:, Finance, Management, Sales, Operations, HR, IT; the result fits "the last matching item wins", but that is not proven — the user's existing persistent mapping and asynchronous processing could also play a part.
+
+**Decision:** no change now. If a user ever needs two departments, give the second department its own drive letter or make the targeting mutually exclusive.
+
+**Consequences:** a user in two department groups sees one department on `T:`, the one lower in the list as far as tested.
+
+## D-069 - Static MAC address on every lab VM
+
+**Context:** WKS-002 came up with a VMware-generated MAC, `00:0C:29:DA:EB:31`. All other lab VMs have a static `00:50:56` address, written with the *Generate* button. DHCP reservations depend on the MAC (D-035), and so does the interface assignment on FW01 (LL-003).
+
+**Decision:** every lab VM has a static MAC in the `00:50:56` range (`addressType = "static"` in the `.vmx`). WKS-002 was set to `00:50:56:3A:16:02` and its reservation re-created with that address.
+
+**Alternatives considered:** keeping the generated address - rejected: VMware can generate a new one when a VM is moved or copied, which breaks the reservation without any visible error.
+
+**Consequences:** reservations and firewall rules that depend on an address stay valid after a VM is moved. A new VM needs the MAC set before its reservation is created; BK01 in Phase 16 follows the same step.
+
+## D-070 - OWNER RIGHTS on the computer OUs
+
+**Context:** with delegated joins (D-061) the account that creates a computer object becomes its owner, and an owner has implicit rights to read and change the object's permissions. Tested: `adm-ewan.campbell`, owner of WKS-002, granted himself write access to `msDS-AllowedToActOnBehalfOfOtherIdentity` — the attribute behind resource-based constrained delegation — which the help desk was never given.
+
+**Decision:** an `OWNER RIGHTS` (S-1-3-4) entry with Read Control only is set on `OU=Workstations` and `OU=Servers`, inherited by computer objects (`dsacls <OU> /I:S /G "OWNER RIGHTS:RC;;computer"`). When this entry is present, the owner gets only the rights it grants instead of the implicit ones.
+
+**Alternatives considered:** changing the owner to Domain Admins after each join - rejected: a manual step that is easy to forget, and the account-reuse check introduced with KB5020276 relies on the owner of an existing computer account. Leaving it - rejected: a path from a help desk account to rights it was never delegated.
+
+**Consequences:** owners keep ownership but can no longer change permissions; tested on WKS-002 and on a newly created `TEST-HD03`. The delegated create and delete still work. The entry applies to existing and future computer objects in both OUs.
+
+## D-071 - Workstation join procedure
+
+**Context:** the first join of WKS-002 by the help desk failed with *Access is denied*. The cause was local: the PowerShell window was not elevated, and the request never reached DC01 (LL-079).
+
+**Decision:** a workstation is renamed locally first (`Rename-Computer`, restart), then joined with the help desk `adm-` account from an elevated window, without `-NewName` in the join.
+
+**Alternatives considered:** renaming during the join - rejected: it can need the right to rename an existing computer account, which the help desk deliberately does not have.
+
+**Consequences:** the join uses only the delegated rights of D-061. A refusal now points at AD rather than at the local session.
+
+## D-072 - Immediate revocation of share access
+
+**Context:** INC007 showed that removing a user from a group does not end access in an existing session: eight minutes after the removal the user could still read the files.
+
+**Decision:** when access must end at once: remove the membership; close the user's SMB sessions on the file server (`Close-SmbSession`); purge the user's Kerberos tickets on the client (`klist purge`) or log the user off.
+
+**Alternatives considered:** waiting for the next logon - rejected for urgent cases: access can last as long as the session. Disabling the account - kept for leavers, not for a wrong group.
+
+**Consequences:** tested in INC007: access ended when the SMB session was closed, and after `klist purge` the folder was hidden by ABE. The steps need access to the file server, so they belong to systems administration or are escalated by the help desk.
+
+## D-073 - Fast logon optimisation left at the Windows default
+
+**Context:** in INC007, a returning user's logon was a cached logon (event 4624, Logon Type 11). The local token and the drive-mapping targeting used the groups from the previous logon, while network access used fresh Kerberos tickets with the new groups.
+
+**Decision:** *Always wait for the network at computer startup and logon* stays not configured, as Windows sets it by default.
+
+**Alternatives considered:** enabling the setting - rejected for now: every logon becomes slower. To be reconsidered if drive-mapping calls after group changes become common.
+
+**Consequences:** after a group change, drive mappings and `whoami /groups` can need a second logon, while access to the share may already have changed. The help desk procedure says so.

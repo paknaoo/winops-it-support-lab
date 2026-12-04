@@ -196,7 +196,7 @@ From this phase all work runs from WKS-001, with DC01 managed over WinRM.
 
 ## Phase 14 — Delegation, Windows LAPS and closing earlier gaps
 
-**Dates:** 2026-11-25, 2026-12-01, 2026-12-02 · **Commit:** _to be added_ · **Evidence:** [phase-14-delegation-laps/validation.md](../evidence/phase-14-delegation-laps/validation.md) · **Incidents:** [INC012](../incidents/INC012-dhcp-server-not-authorised-at-boot.md), [INC001](../incidents/INC001-locked-account.md)
+**Dates:** 2026-11-25, 2026-12-01, 2026-12-02 · **Commit:** `03a627c` · **Evidence:** [phase-14-delegation-laps/validation.md](../evidence/phase-14-delegation-laps/validation.md) · **Incidents:** [INC012](../incidents/INC012-dhcp-server-not-authorised-at-boot.md), [INC001](../incidents/INC001-locked-account.md)
 
 - A lab start on 2026-11-25 left WKS-001 on APIPA: the DHCP Server on DC01 had checked its authorisation before AD DS was ready and ignored clients for an hour. Investigated through the FW01 filter and relay logs and the DC01 event log, reproduced on 2026-12-01 and fixed by starting the service delayed (**D-058**, **INC012**, LL-064 – LL-070).
 - Created `GG_IT_SYSADMINS`, nested in `GG_IT_HELPDESK`, and placed the four `adm-` accounts in their role groups (**D-059**). Delegated password reset, unlock and force change on `OU=Users` and membership of the six department groups to the help desk (**D-060**); set the machine account quota to 0 and delegated computer accounts per OU (**D-061**). All with [`scripts/14-Set-ADDelegation.ps1`](../scripts/14-Set-ADDelegation.ps1); tested positively and negatively as `adm-ewan.campbell`, with the audit trail on DC01 (LL-072, LL-078).
@@ -204,3 +204,15 @@ From this phase all work runs from WKS-001, with DC01 managed over WinRM.
 - `adm-sophie.clarke` was locked out during the tests; investigated from the DC01 Security log and resolved by the break-glass account (**INC001**, LL-073).
 - Closed gaps from Phases 10–13: machine inactivity limit for every account (**D-064**), RemoteSigned on workstations by GPO (**D-065**, LL-076), NetBIOS over TCP/IP disabled (**D-066**), inbound TCP 135 and 7680 blocked on workstations (**D-067**), and the unexplained Administrators entry on the share folders traced to `CREATOR OWNER` and removed (**D-068**, LL-077).
 - Open: the share script still creates that entry until it is changed (D-068); the end-to-end test of D-067 needs WKS-002 (Phase 15).
+
+## Phase 15 — Second workstation WKS-002
+
+**Dates:** 2026-12-03, 2026-12-04 · **Commit:** _to be added_ · **Evidence:** [phase-15-wks002/validation.md](../evidence/phase-15-wks002/validation.md) · **Incidents:** [INC005](../incidents/INC005-share-permission-read-only.md), [INC007](../incidents/INC007-wrong-group-membership.md)
+
+- Validated the fixed share script on FS01: `D:\Shares` is protected before its subfolders are created, and no owner entry remains (**D-068 update**, LL-081).
+- Built WKS-002 (Windows 11 Enterprise, vTPM, VMware time synchronisation off) with a local `wksadmin`. It took its address, DNS server and disabled NetBIOS from DHCP with no local configuration. Gave it a static MAC and a DHCP reservation, 10.20.10.101 (**D-069**, LL-080).
+- Joined WKS-002 with the help desk account `adm-ewan.campbell` under a machine account quota of 0 — the first real use of the Phase 14 delegation. The first attempt failed in a non-elevated window without reaching DC01 (**D-071**, LL-079, LL-085).
+- Confirmed that every Phase 14 control reached the new workstation through Group Policy alone: the same six GPOs as WKS-001, the inactivity limit, RemoteSigned, the three Block rules and a LAPS rotation readable by the help desk. Tested workstation to workstation: TCP 135 dropped and logged on WKS-001; 7680 proven by policy only (LL-040).
+- Found that the owner of a delegated computer object could grant himself undelegated rights; added `OWNER RIGHTS` with Read Control on both computer OUs (**D-070**, LL-084, LL-086).
+- Tested a user in two department groups: one `T:`, Sales (**D-047 update**).
+- Documented two simulated incidents: a wrong group membership that exposed Finance and did not end with the group removal (**INC007**, **D-072**, **D-073**, LL-082, LL-083, LL-088), and a share permission set to Read whose author could not be traced (**INC005**, LL-089).
