@@ -826,7 +826,7 @@ Once the Domain profile was configured in Advanced Security, the GPO report show
 
 **What happened:** Copy and paste from the host into WKS-002 did not work in a standard user's session, even after the VMware Tools user process was started by hand. It worked in the administrator's session.
 
-**Change:** Not resolved. Workaround: switch user to the administrator to paste, then back.
+**Change:** Not resolved in Phase 15; workaround: switch user to the administrator to paste, then back. **Resolved in Phase 16 (2026-12-07):** the VMware clipboard works only in the first interactive session on the VM. Signing out the other sessions (found with `query user`) and signing in again fixed it.
 
 **Takeaway:** Record unresolved annoyances as known gaps rather than working around them silently.
 
@@ -845,3 +845,119 @@ Once the Domain profile was configured in Advanced Security, the GPO report show
 **What happened:** In INC005 the share permission had been changed, but FS01's Security log had no event 5143: the `File Share` audit subcategory is not enabled. The question "who changed it?" had no answer.
 
 **Takeaway:** Decide in advance which changes must be attributable, and check that the audit policy records them before an incident needs it. The decision on file share auditing is part of Phase 18.
+
+## LL-090 — CREATOR OWNER leaves an explicit entry that /inheritance:r and /grant:r do not remove
+
+**Phase:** 16 · **Date:** 2026-12-06
+
+**What happened:** The backup folders on BK01 were set with `icacls /inheritance:r /grant:r`, and still carried an extra `BUILTIN\Administrators:(F)`. A test folder showed why: `CREATOR OWNER` on `E:\` gives the folder's owner (Administrators) an explicit `(F)` for that folder only, without `(I)`. `/inheritance:r` removes only `(I)` entries, and `/grant:r` adds an entry with different inheritance flags beside it instead of replacing it. The prediction that `/grant:r` would replace it was wrong. The same mechanism explains D-068.
+
+**Change:** The entry was removed with `/remove:g` before `/grant:r`; the Phase 16 script removes every explicit entry first.
+
+**Takeaway:** On a new folder, check `icacls` for an entry without `(I)` that no command set. Remove it with `/remove:g`, or protect the parent before the folder is created.
+
+## LL-091 — After a domain join the time source switches by itself
+
+**Phase:** 16 · **Date:** 2026-12-06
+
+**What happened:** BK01's clock was fixed before the join with DC01 as a manual peer. After the join `w32tm /query /source` showed `DC01.ad.paknaoo.test` before any further change.
+
+**Takeaway:** A manual peer set before a join does not need undoing; check the source after the join rather than assuming.
+
+## LL-092 — A VM sized for installation starved the host
+
+**Phase:** 16 · **Date:** 2026-12-05
+
+**What happened:** BK01 had about 12 GB of RAM during installation and updates. The host ran out of memory and WKS-001 froze.
+
+**Change:** BK01 now has 2 GB.
+
+**Takeaway:** Shut down the VMs that are not needed during updates, and set a VM's memory back to its working size as soon as installation ends.
+
+## LL-093 — The default Shadow Copies schedule does not fit an evening lab
+
+**Phase:** 16 · **Date:** 2026-12-07
+
+**What happened:** The default Windows schedule for Shadow Copies is 07:00 and 12:00 on weekdays. The lab runs only in the evening, so no copy would ever be taken.
+
+**Change:** Copies at 19:00 and 20:00 (D-078).
+
+**Takeaway:** Schedule maintenance for the hours the system is actually running.
+
+## LL-094 — A scheduled backup to a network share needs a local backup group
+
+**Phase:** 16 · **Date:** 2026-12-07
+
+**What happened:** `Set-WBPolicy` refused `svc-backup`: the account must be in the local Administrators or Backup Operators group. Once it was in Backup Operators, the backup task ran as `svc-backup`, not as SYSTEM. Both points were predicted the other way.
+
+**Change:** `svc-backup` in local Backup Operators on FS01 (D-080).
+
+**Takeaway:** The account given to Windows Server Backup for a network target is the identity the scheduled backup runs as; protect it accordingly.
+
+## LL-095 — The backup task cannot be started on demand
+
+**Phase:** 16 · **Date:** 2026-12-07
+
+**What happened:** `Start-ScheduledTask` on the Windows Server Backup task returned *The task settings do not allow the task to start on demand*.
+
+**Change:** The scheduled path was tested by adding a schedule time a few minutes ahead, then setting the schedule back to 21:00. `Set-WBSchedule` accepted any minute; the GUI offers only half hours.
+
+**Takeaway:** To test the real scheduled path, schedule it a few minutes ahead rather than starting a different path by hand.
+
+## LL-096 — Get-Date through Invoke-Command does not measure clock offset
+
+**Phase:** 16 · **Date:** 2026-12-07
+
+**What happened:** `Get-Date` run on three servers through `Invoke-Command` showed BK01 7 seconds behind. `w32tm /stripchart` from BK01 to DC01 showed about −0.07 s: the servers had simply answered at different moments.
+
+**Takeaway:** Measure offset with `w32tm /stripchart`, not by comparing timestamps returned by remote commands.
+
+## LL-097 — The Get-Credential dialog can open behind the console
+
+**Phase:** 16 · **Date:** 2026-12-07
+
+**What happened:** In Windows PowerShell 5.1 the `Get-Credential` dialog opened behind the console window and did not take focus; Ctrl+C did not stop the waiting command. Work continued in a second window that appended to the same transcript.
+
+**Change:** Fallback: a second window with `Start-Transcript -Append` to the same file, and `[pscredential]::new(<user>, (Read-Host -AsSecureString 'Password'))`.
+
+**Takeaway:** Keep a console-only way to build a credential; and when two windows write to one transcript, say so in the evidence.
+
+## LL-098 — The VMware Shared Folder disappears after a power-off
+
+**Phase:** 16 · **Date:** 2026-12-05 to 2026-12-07
+
+**What happened:** The Shared Folder used for evidence was set to *Enabled until next power off or suspend*, which matches it disappearing after the VM was powered off.
+
+**Takeaway:** At the start of each session check the Shared Folder with `Test-Path` before relying on it for evidence.
+
+## LL-099 — A new shadow copy is not reachable by @GMT path until Previous Versions lists it
+
+**Phase:** 16 · **Date:** 2026-12-07
+
+**What happened:** A new copy could not be read through `\\FS01\Departments\@GMT-…\path`: five minutes of `False` from `[IO.File]::Exists()`, checked every 30 seconds with no Explorer window open to FS01. Straight after the Previous Versions tab was opened on the file, the same check returned `True`. Seen twice, at 07:05 and at 08:49. A wrong token, a PowerShell-only issue and a share that does not expose snapshots were ruled out by test; the mechanism in SMB was not investigated.
+
+**Takeaway:** For a command-line restore from a shadow copy, open Previous Versions on the file or folder first.
+
+## LL-100 — The Live View "contains" filter matches part of a port number
+
+**Phase:** 16 · **Date:** 2026-12-07
+
+**What happened:** Filtering FW01 Live View for port `137` from BK01 also matched a WinRM connection from WKS-001 with source port `58137`.
+
+**Takeaway:** Read the port column of every row before drawing a conclusion from a filtered log.
+
+## LL-101 — On WKS-001, a local script needs only Unblock-File
+
+**Phase:** 16 · **Date:** 2026-12-07
+
+**What happened:** `Get-ExecutionPolicy -List` on WKS-001 showed `MachinePolicy RemoteSigned`, set by Group Policy (D-065). `Set-ExecutionPolicy -Scope Process Bypass` reported that it is overridden. The Phase 16 script, copied from the host, ran after `Unblock-File`.
+
+**Takeaway:** Under RemoteSigned from Group Policy, unblock a file copied from elsewhere; a process-scope bypass does not override the policy.
+
+## LL-102 — Give Windows Server Backup the network target explicitly in a remote session
+
+**Phase:** 16 · **Date:** 2026-12-07
+
+**What happened:** In a remote session from WKS-001, `Start-WBBackup -Policy (Get-WBPolicy)` failed with *Windows Backup cannot read the backup destination*, and no event was logged. `Get-WBBackupSet` and `Start-WBFileRecovery` with the target given as `New-WBBackupTarget -NetworkPath … -Credential` worked (INC009). `Start-WBBackup` with an explicit target was not tried, so the cause is not proven.
+
+**Takeaway:** In a remote session, pass the network target and its credential explicitly rather than relying on the saved policy.

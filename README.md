@@ -1,6 +1,6 @@
 # winops-it-support-lab
 
-> **Status: build in progress — Phase 15 of 20 complete.** This README is a placeholder until the build is finished. The [build log](docs/build-log.md) is the current record of progress.
+> **Status: build in progress — Phase 16 of 20 complete.** This README is a placeholder until the build is finished. The [build log](docs/build-log.md) is the current record of progress.
 
 ## Purpose
 
@@ -22,7 +22,7 @@ VMware Workstation Pro on a Windows host. Active Directory domain `ad.paknaoo.te
 |---|---|---|
 | USERS | 10.20.10.0/24 | Workstations |
 | SERVERS | 10.20.20.0/24 | Domain controller and file server |
-| BACKUP | 10.20.30.0/24 | Backup traffic only |
+| BACKUP | 10.20.30.0/24 | Backup server, backup traffic only |
 | MGMT | 10.20.40.0/24 | Management, later monitoring and security tooling |
 
 OPNsense (FW01) routes and filters between all segments. Full details: [architecture](docs/architecture.md).
@@ -33,9 +33,9 @@ OPNsense (FW01) routes and filters between all segments. Full details: [architec
 | DC01 — Windows Server 2025 Core | AD DS, DNS, DHCP and NTP for the domain; OU structure, groups and 25 users; delegated help desk and systems administration roles, no standing Domain Admins |
 | WKS-001 — Windows 11 | Joined to the domain; RSAT, the only WinRM source for servers, evidence collection point; local administrator password managed by Windows LAPS |
 | Group Policy | Password and lockout policy, advanced audit, workstation baseline and firewall, screen lock and machine inactivity limit, WinRM restriction, drive mappings, Windows LAPS |
-| FS01 — Windows Server 2025 Core | File server: `Company` and `Departments` shares with AGDLP permissions and Access-Based Enumeration |
+| FS01 — Windows Server 2025 Core | File server: `Company` and `Departments` shares with AGDLP permissions and Access-Based Enumeration; Shadow Copies twice each evening and a nightly Windows Server Backup to BK01 |
 | WKS-002 — Windows 11 | Staff workstation joined by the help desk; configured by Group Policy alone |
-| BK01 | Planned |
+| BK01 — Windows Server 2025 Core | Backup target on the BACKUP segment: one share for FS01's backup, one for a backup status marker; reachable only from FS01 (SMB) and WKS-001 (administration) |
 
 ## How this repository is organised
 
@@ -44,9 +44,9 @@ OPNsense (FW01) routes and filters between all segments. Full details: [architec
 - [docs/lessons-learned.md](docs/lessons-learned.md) — what went wrong or surprised, and what changed
 - [docs/architecture.md](docs/architecture.md) — the current design
 - `evidence/` — validation for each phase: check, command, expected and actual result, with output and screenshots
-- `scripts/` — PowerShell used to build the environment; idempotent and without secrets
-- `incidents/` — troubleshooting case studies, including four real faults from the build — [INC001](incidents/INC001-locked-account.md) (a locked administrative account), [INC002](incidents/INC002-apipa-dhcp-relay.md) (DHCP blocked by the firewall), [INC008](incidents/INC008-gpupdate-computer-policy-hang.md) (a hung Group Policy refresh), [INC012](incidents/INC012-dhcp-server-not-authorised-at-boot.md) (a DHCP server unauthorised after start-up) — and simulated faults: [INC005](incidents/INC005-share-permission-read-only.md) (a read-only share) and [INC007](incidents/INC007-wrong-group-membership.md) (a wrong group membership)
+- `scripts/` — PowerShell used to build the environment; idempotent and without secrets. [`16-New-BackupInfrastructure.ps1`](scripts/16-New-BackupInfrastructure.ps1) has been run against the existing configuration and against deliberate drift; a build from scratch (new account, raw disk, new shares), a rewrite of the backup policy with its password prompt and the re-registration of its two scheduled tasks have not been executed
+- `incidents/` — troubleshooting case studies, including four real faults from the build — [INC001](incidents/INC001-locked-account.md) (a locked administrative account), [INC002](incidents/INC002-apipa-dhcp-relay.md) (DHCP blocked by the firewall), [INC008](incidents/INC008-gpupdate-computer-policy-hang.md) (a hung Group Policy refresh), [INC012](incidents/INC012-dhcp-server-not-authorised-at-boot.md) (a DHCP server unauthorised after start-up) — and simulated faults: [INC005](incidents/INC005-share-permission-read-only.md) (a read-only share), [INC007](incidents/INC007-wrong-group-membership.md) (a wrong group membership) and [INC009](incidents/INC009-deleted-file-recovery.md) (a deleted folder restored from backup)
 
 ## Planned
 
-Remaining phases cover backup and recovery validation, audit verification and the remaining documented incidents.
+Remaining phases cover domain controller backup and recovery objectives, audit verification and hardening, and the remaining documented incidents.

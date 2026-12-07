@@ -11,7 +11,7 @@ All lab segments are host-only VMnets in VMware Workstation Pro 25H2, named with
 | WAN | VMnet8 | (VMware NAT) | 192.168.126.0/24 | 192.168.126.2 (VMware NAT) | Yes | Enabled | Internet access for FW01 |
 | USERS | VMnet12 | `winops-users` | 10.20.10.0/24 | 10.20.10.254 | No | Disabled | Workstations |
 | SERVERS | VMnet13 | `winops-servers` | 10.20.20.0/24 | 10.20.20.254 | No | Disabled | DC01, FS01 |
-| BACKUP | VMnet14 | `winops-backup` | 10.20.30.0/24 | 10.20.30.254 | No | Disabled | FS01 → BK01 backup traffic only |
+| BACKUP | VMnet14 | `winops-backup` | 10.20.30.0/24 | 10.20.30.254 | No | Disabled | BK01; FS01 → BK01 backup traffic only |
 | MGMT | VMnet15 | `winops-mgmt` | 10.20.40.0/24 | 10.20.40.254 | Yes — host 10.20.40.1 | Disabled | Host management access (D-001); monitoring and security tooling later |
 
 Only MGMT has a host virtual adapter, so the host cannot bypass the firewall to reach USERS, SERVERS or BACKUP (D-001).
@@ -21,7 +21,7 @@ Only MGMT has a host virtual adapter, so the host cannot bypass the firewall to 
 | Property | Value |
 |---|---|
 | Hostname | `FW01.ad.paknaoo.test` |
-| Version | OPNsense 26.7.7 |
+| Version | OPNsense 26.7.10p2 (updated from 26.7.7 on 2026-12-06; configuration exports before and after kept on the host, outside the repository) |
 | Resources | 2 GB RAM, 2 vCPU, 20 GB thin disk, BIOS |
 | File system | UFS (D-003) |
 | Network adapters | 5 × vmxnet3, static MAC addresses |
@@ -53,6 +53,7 @@ Explicit rules per interface, built on aliases (D-049) and introduced in Phase 1
 | `H_DC01` | Host | 10.20.20.10 |
 | `H_FS01` | Host | 10.20.20.20 |
 | `H_WKS001` | Host | 10.20.10.100 (DHCP reservation) |
+| `H_BK01` | Host | 10.20.30.10 (Phase 16) |
 | `N_LAB` | Network | 10.20.0.0/16 |
 | `P_AD_TCP` | Ports | 53, 88, 135, 389, 445, 464, 636, 3268, 3269 |
 | `P_AD_UDP` | Ports | 53, 88, 123, 389, 464 |
@@ -70,9 +71,10 @@ Explicit rules per interface, built on aliases (D-049) and introduced in Phase 1
 | 4 | Pass | TCP | USERS net | `H_DC01` | `P_RPC_DYN` | Dynamic RPC (Netlogon, DCOM, RSAT) |
 | 5 | Pass | TCP | USERS net | `H_FS01` | 445 | File shares (Phase 12) |
 | 6 | Pass | TCP | `H_WKS001` | SERVERS net | `P_ADMIN` | WinRM and ADWS from the administration workstation only (D-051) |
-| 7 | Pass | ICMP | USERS net | `N_LAB` | — | Diagnostics inside the lab (D-057) |
-| 8 | Pass | TCP | USERS net | not `N_LAB` | `P_WEB` | Internet over HTTP/HTTPS only (D-052) |
-| 9 | Block, logged | any | any | any | any | `BLOCK: USERS default deny` |
+| 7 | Pass | TCP | `H_WKS001` | `H_BK01` | `P_ADMIN` | WinRM and ADWS to BK01 from the administration workstation only (D-051, D-074) |
+| 8 | Pass | ICMP | USERS net | `N_LAB` | — | Diagnostics inside the lab (D-057) |
+| 9 | Pass | TCP | USERS net | not `N_LAB` | `P_WEB` | Internet over HTTP/HTTPS only (D-052) |
+| 10 | Block, logged | any | any | any | any | `BLOCK: USERS default deny` |
 
 **SERVERS**
 
@@ -83,11 +85,23 @@ Explicit rules per interface, built on aliases (D-049) and introduced in Phase 1
 | 3 | Pass | UDP | `H_DC01` | not `N_LAB` | 123 | NTP for the PDC (D-014, D-053) |
 | 4 | Pass | TCP | SERVERS net | not `N_LAB` | `P_WEB` | Windows Update, Defender |
 | 5 | Pass | ICMP | SERVERS net | `N_LAB` | — | Diagnostics inside the lab |
-| 6 | Block, logged | any | any | any | any | `BLOCK: SERVERS default deny` |
+| 6 | Pass | TCP | `H_FS01` | `H_BK01` | 445 | Backup data and the status marker (D-074) |
+| 7 | Block, logged | any | any | any | any | `BLOCK: SERVERS default deny` |
 
 **MGMT:** only the automatic rules — anti-lockout to FW01 on TCP 22, 80 (redirect) and 443, `sshlockout`, `virusprot` — and `BLOCK: MGMT default deny`. The host reaches FW01 and nothing else (D-055).
 
-**BACKUP:** no rules; everything is blocked until BK01 in Phase 16.
+**BACKUP** (Phase 16, D-074)
+
+| # | Action | Protocol | Source | Destination | Port | Purpose |
+|---|---|---|---|---|---|---|
+| 1 | Pass | TCP | `H_BK01` | `H_DC01` | `P_AD_TCP` | AD services |
+| 2 | Pass | UDP | `H_BK01` | `H_DC01` | `P_AD_UDP` | DNS, Kerberos, NTP |
+| 3 | Pass | TCP | `H_BK01` | `H_DC01` | `P_RPC_DYN` | Dynamic RPC |
+| 4 | Pass | ICMP | BACKUP net | `N_LAB` | — | Diagnostics inside the lab (D-057) |
+| 5 | Pass | TCP | `H_BK01` | not `N_LAB` | `P_WEB` | Internet over HTTP/HTTPS only (D-052) |
+| 6 | Block, logged | any | any | any | any | `BLOCK: BACKUP default deny` |
+
+BK01 starts no connection to FS01 or to USERS; FS01 and WKS-001 reach BK01 through SERVERS rule 6 and USERS rule 7.
 
 **WAN:** no rules; default block. Outbound internet access uses automatic Source NAT: all lab networks are translated to the WAN interface address.
 
@@ -163,6 +177,8 @@ No other explicit entries: the `CREATOR OWNER`-derived Administrators entry was 
 
 Firewall: the built-in rules *File and Printer Sharing (Restrictive) (SMB-In)* (Domain profile) and *File Server Remote Management (SMB-In)* (any profile) allow TCP 445. OPNsense passes SMB only from USERS to FS01 (USERS rule 5).
 
+Backup (Phase 16): Shadow Copies on `D:` (D-078), Windows Server Backup of `D:` to `\\BK01\Backup$` (D-079), `svc-backup` in the local Backup Operators group (D-080), status marker task (D-077). See [Backup](#backup).
+
 ## WKS-001 — administration workstation
 
 | Property | Value |
@@ -192,13 +208,51 @@ Firewall: the built-in rules *File and Printer Sharing (Restrictive) (SMB-In)* (
 | Role | A staff workstation: no RSAT, not a WinRM source (`P_ADMIN` only from `H_WKS001`, D-051) |
 | Configuration | Group Policy only: the same six GPOs as WKS-001; nothing configured locally apart from `wksadmin` |
 
+## BK01 — backup server
+
+| Property | Value |
+|---|---|
+| Hostname | `BK01.ad.paknaoo.test`, in `OU=Servers`; object created by `adm-sophie.clarke`, who is its owner |
+| OS | Windows Server 2025, Server Core |
+| Resources | 2 GB RAM (about 12 GB during installation, LL-092), 2 vCPU; NVMe disks: 60 GB system, 80 GB backup |
+| Backup volume | `E:`, GPT, NTFS, label *Backup* |
+| Roles | File Server role service (`FS-FileServer`) |
+| Network | e1000e on `winops-backup`, static MAC 00:50:56:2B:C7:62 (D-069) |
+| IPv4 | 10.20.30.10/24, static |
+| Management | WinRM only from WKS-001 (USERS rule 7, GPO-SRV-WinRM-Restriction); NetBIOS over TCP/IP disabled on the adapter (D-066) |
+| Local administrator | Built-in Administrator, password managed by Windows LAPS; decryptable by `GG_IT_SYSADMINS` (D-063) |
+| Time | From DC01 through the domain hierarchy; set by hand before the join (D-075); VMware time synchronisation disabled in the `.vmx` |
+| GPOs | GPO-SRV-WinRM-Restriction, GPO-SRV-LAPS, GPO-CMP-Inactivity-Lock, Default Domain Policy, GPO-Audit-Policy |
+
+| Share | Path | Share permissions | NTFS | Encryption |
+|---|---|---|---|---|
+| `Backup$` | `E:\Backup` | Administrators Full, `svc-backup` Change | SYSTEM F, Administrators F, `svc-backup` M; nothing inherited | `EncryptData` (D-076) |
+| `Status$` | `E:\Status` | Administrators Full, `FS01$` Change | SYSTEM F, Administrators F, `FS01$` M; nothing inherited | `EncryptData` (D-076) |
+
+Built and checked by [`scripts/16-New-BackupInfrastructure.ps1`](../scripts/16-New-BackupInfrastructure.ps1), together with the FS01 side of the backup.
+
+## Backup
+
+| Layer | What | Where | When | Restores |
+|---|---|---|---|---|
+| 1 — Shadow Copies | `D:` on FS01, shadow storage on `D:`, max 4 GB (D-078) | FS01 | Daily 19:00 and 20:00 | A deleted or overwritten file or folder, by the user or help desk through Previous Versions |
+| 2 — Windows Server Backup | `D:` on FS01, VSS copy backup (D-079) | `\\BK01\Backup$`, one copy only (D-081) | Daily 21:00, as `svc-backup` (D-080) | Anything on `D:`, including loss of the volume (INC009) |
+| Status marker | JSON with the last successful backup, written as `FS01$` (D-077) | `\\BK01\Status$\FS01_backup_status.json` | 30 s after each successful backup (event 4) | — (read by monitoring in repository 2) |
+
+Not backed up: FS01's system volume (FS01 is rebuilt, D-079); DC01 (System State backup in Phase 17); BK01 itself, which holds the only backup copy.
+
+Restore from layer 2 in a remote session: give the target explicitly, `Get-WBBackupSet -BackupTarget (New-WBBackupTarget -NetworkPath '\\BK01\Backup$' -Credential <svc-backup>)`, then `Start-WBFileRecovery -Recursive` to the original location (LL-102, INC009). Restore from layer 1 by command line: open Previous Versions first (LL-099).
+
+The scheduled backup cannot be started on demand; to test it, add a schedule time a few minutes ahead and set it back afterwards (LL-095).
+
 ## Evidence flow
 
 ```text
 DC01, other servers ──WinRM (Copy-Item -FromSession)──▶ WKS-001  C:\Evidence
                                                           │
                                        VMware Shared Folder (WKS-001 only,
-                                       enabled until next power off)
+                                       enabled until next power off — check
+                                       with Test-Path at session start, LL-098)
                                                           ▼
                                      host  D:\LabExchange\winops  (outside the repository)
                                                           │  manual copy
@@ -294,7 +348,7 @@ Rights are granted to the role groups by [`scripts/14-Set-ADDelegation.ps1`](../
 | Help desk | `OU=Workstations` | Read and reset the Windows LAPS password; decryptor in `GPO-WKS-LAPS` (D-063) |
 | Systems administration (`GG_IT_SYSADMINS`) | Everything the help desk has, by nesting | — |
 | Systems administration | `OU=Servers` | Computer accounts as above; read and reset the Windows LAPS password; decryptor in `GPO-SRV-LAPS` |
-| `OWNER RIGHTS` | Computer objects in `OU=Workstations` and `OU=Servers` | Read Control only, so the creator of a computer object cannot change its permissions (D-070) |
+| `OWNER RIGHTS` | Computer objects in `OU=Workstations` and `OU=Servers` | Read Control only, so the creator of a computer object cannot change its permissions (D-070; confirmed on `OU=Servers` with BK01, D-070 update). Explicit entries granted to the creator remain (Phase 18) |
 
 Not delegated: `OU=Admin Accounts`, the built-in Administrator, the `GG_IT_*` and `DL_FS_*` groups, and any other user attribute. Every delegated action is recorded on DC01 under the `adm-` account (events 4724, 4728/4729, 4741/4743, 4767).
 
@@ -315,7 +369,7 @@ GPOs are created and linked with PowerShell; settings the GroupPolicy module can
 | Default Domain Policy | Domain root | Password and lockout policy (D-032) |
 | GPO-Audit-Policy | Domain root | Advanced audit, process command lines, Script Block Logging, 256 MB Security log (D-033) |
 | Default Domain Controllers Policy | Domain Controllers | Unchanged |
-| GPO-SRV-WinRM-Restriction | Servers (FS01), Domain Controllers | WinRM (TCP 5985/5986) blocked from every address except WKS-001 (D-035) |
+| GPO-SRV-WinRM-Restriction | Servers (FS01, BK01), Domain Controllers | WinRM (TCP 5985/5986) blocked from every address except WKS-001 (D-035) |
 | GPO-SRV-LAPS | Servers | Windows LAPS for the built-in Administrator; backup to AD, encrypted, decryptor `GG_IT_SYSADMINS` (D-063) |
 | GPO-CMP-Inactivity-Lock | Workstations, Servers, Domain Controllers | Machine inactivity limit 900 s for every account (D-064) |
 | GPO-WKS-Security-Baseline | Workstations | Ten hardening settings and Windows Update (D-034); execution policy RemoteSigned (D-065); Delivery Optimization HTTP-only (D-067) |
@@ -387,6 +441,7 @@ USERS address plan: .1–.99 static and reservations, .100–.199 DHCP, .254 gat
 | Account | OU | Used for | Groups | Notes |
 |---|---|---|---|---|
 | `svc-dhcp-dns` | Service Accounts | DHCP dynamic DNS updates (D-023) | None | Password never expires, cannot be changed by the user; rotated manually together with the DHCP credential |
+| `svc-backup` | Service Accounts | Windows Server Backup of FS01 to `\\BK01\Backup$`; the backup task runs as this account (D-080) | No domain groups; local Backup Operators on FS01 only | Password never expires, cannot be changed by the user, held only in the password manager. Can read all FS01 data; can still log on interactively (Phase 18) |
 
 ## Time
 
@@ -399,6 +454,9 @@ VMware does not set the time of DC01 at all (D-015).
 - Start order: FW01 → DC01 → other servers → workstations. Start workstations only when DC01 is fully up; DHCP answers about 2.5 minutes after DC01 starts (D-058, INC012).
 - At the start of each session: `w32tm /resync` on DC01.
 - Shut down cleanly; never suspend a VM. Remote shutdown of a server: `Invoke-Command -ComputerName <server> { Stop-Computer -Force }` (LL-071).
+- During updates, shut down the VMs that are not needed; the host ran out of memory once (LL-092).
+- The FS01 backup runs at 21:00 only if the lab is running then (D-079).
+- Evaluation licences, measured on 2026-12-06: DC01 to 2027-04-13 and FS01 to 2027-04-27, one rearm left each; WKS-001 to 2027-01-23, two rearms left, rearm planned for 9–16 January 2027. BK01 and WKS-002 not yet measured.
 
 ## Firewall log: expected entries
 
@@ -406,14 +464,15 @@ Blocked traffic that is logged but needs no rule (Phase 13 validation):
 
 | Traffic | Logged as | Why it is expected |
 |---|---|---|
-| NetBIOS UDP 137/138 broadcasts to `.255` | `BLOCK: USERS/SERVERS default deny` | Until Phase 14 only; gone since NetBIOS over TCP/IP was disabled (D-066). A new entry points at a host without the setting |
+| NetBIOS UDP 137/138 broadcasts to `.255` | `BLOCK: <IF> default deny` | Until Phase 14 only; gone since NetBIOS over TCP/IP was disabled (D-066). A new entry points at a host without the setting — BK01 sent them until it was disabled there on 2026-12-06 |
 | QUIC, UDP 443 to the internet | `BLOCK: USERS default deny` | Not allowed (D-052); clients fall back to TCP 443 |
 | Single TCP packets with flags `RA`, `A`, `PA` or `FA` | `BLOCK: <IF> default deny` | Late packets after a state closed; only a blocked `S` points at a missing rule (LL-060) |
+
+The Live View *contains* filter matches part of a value: port `137` also matches source port `58137` (LL-100).
 
 ## Known gaps
 
 - FW01 is administered as root (by key only); a named administrator account with `sudo` is the production practice (D-054).
-- BACKUP has no firewall rules until BK01 is built in Phase 16.
 - Monitoring from MGMT (repository 2) has no rules yet; MGMT is blocked from every lab segment (D-055).
 - The OPNsense configuration after Phase 13 is to be exported to the host, outside the repository, in Phase 17.
 - DC01 has no backup until Phase 17; the schema has been extended for Windows LAPS since the last possible restore point.
@@ -427,5 +486,10 @@ Blocked traffic that is logged but needs no rule (Phase 13 validation):
 - A user in two department groups gets only one `T:` (D-047 update).
 - Changes to share permissions are not audited: the `File Share` audit subcategory is off (INC005, Phase 18).
 - With fast logon optimisation, group changes reach the local token and drive mappings one logon late; an open SMB session keeps its access until it is closed (D-072, D-073).
-- Clipboard from the host to WKS-002 does not work in a standard user's session (LL-087).
-- Data on `D:\Shares` has no Shadow Copies or backup until Phase 16.
+- Windows Server Backup keeps one copy on BK01; version history depends on Shadow Copies on the same disk as the data (D-081). Whether an interrupted backup destroys the previous copy is not tested.
+- The backup runs only if the lab is running at 21:00; FS01's system volume is not backed up. RPO and RTO note in Phase 17 (D-079).
+- BK01 holds the only backup copy and is not backed up itself.
+- `svc-backup` can read all FS01 data and can still log on interactively to workstations and servers; logon hardening in Phase 18 (D-080).
+- Explicit entries granted to the creator of a computer object remain on new computer objects; `OWNER RIGHTS` does not remove them (D-070 update, Phase 18).
+- `Start-WBBackup` with the saved policy fails from a remote session; cause not proven (LL-102).
+- Scheduled task triggers across the change to BST are not tested (D-078).

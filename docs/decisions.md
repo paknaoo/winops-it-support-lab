@@ -769,3 +769,89 @@
 **Alternatives considered:** enabling the setting - rejected for now: every logon becomes slower. To be reconsidered if drive-mapping calls after group changes become common.
 
 **Consequences:** after a group change, drive mappings and `whoami /groups` can need a second logon, while access to the share may already have changed. The help desk procedure says so.
+
+## D-074 - BACKUP segment rules and exceptions on FW01
+
+**Context:** BK01 is the first host on the BACKUP segment, which had no rules and blocked everything since Phase 13. It needs AD, DNS and time from DC01, Windows Update, and two inbound paths: backup data from FS01 and administration from WKS-001.
+
+**Decision:** on BACKUP, in order: `H_BK01` → `H_DC01` on `P_AD_TCP`, `P_AD_UDP` and `P_RPC_DYN`; ICMP from BACKUP net to `N_LAB` (D-057); `H_BK01` → not `N_LAB` on `P_WEB` (D-052); then the logged block `BLOCK: BACKUP default deny` (D-050). On SERVERS, `H_FS01` → `H_BK01` TCP 445, above the block. On USERS, `H_WKS001` → `H_BK01` `P_ADMIN`, below the server administration rule (D-051). New alias `H_BK01` = 10.20.30.10.
+
+**Alternatives considered:** allowing SERVERS ↔ BACKUP broadly - rejected: the backup target would be reachable from every server.
+
+**Consequences:** only FS01 can write to BK01 over SMB, and only WKS-001 can manage it. Tested from BK01 before the join: LDAP to DC01 and HTTPS to the internet open; WinRM to DC01 and SMB to WKS-001 refused and logged.
+
+## D-075 - BK01 time set before the domain join
+
+**Context:** BK01's clock was about eight hours ahead after installation, most likely from the time zone chosen at install (not proven). VMware time synchronisation is disabled (D-015) and internet NTP is blocked for everything but DC01 (D-053), so the clock could not correct itself.
+
+**Decision:** before the join, DC01 was set as a manual source: `w32tm /config /manualpeerlist:10.20.20.10 /syncfromflags:manual /update`, then a resync.
+
+**Alternatives considered:** joining with the clock eight hours ahead - not an option: Kerberos, which the join uses, rejects a clock difference above five minutes by default.
+
+**Consequences:** after the join BK01 took its time from the domain hierarchy without further action; the manual peer setting does not need to be undone (LL-091).
+
+## D-070 update (2026-12-06) - OWNER RIGHTS confirmed on OU Servers
+
+**Validation:** `adm-sophie.clarke`, owner of BK01, tried to grant herself write access to `msDS-AllowedToActOnBehalfOfOtherIdentity` and got *Access is denied* ([Phase 16 validation](../evidence/phase-16-backup/validation.md), checks 14–17). The first attempt was run by mistake as the Administrator; it succeeded, and every explicit entry of `adm-sophie.clarke` on BK01 was then removed with `dsacls /R` before the real test.
+
+**Limitation:** `OWNER RIGHTS` replaces only the owner's implicit rights. It does not remove the explicit entries granted to the creator of a computer object. On BK01 these were an entry without an object type (DeleteTree, ExtendedRight, Delete, GenericRead) and entries on `msDS-AllowedToActOnBehalfOfOtherIdentity`, Account Restrictions, validated writes to SPN and DNS host name, `sAMAccountName`, `displayName`, `description` and Logon Information. The listing was taken after the mistaken grant, so it does not show which of them existed before it. On BK01 and WKS-002 these entries are gone, removed by `/R`; on future computer objects they will be present. How to handle them is part of Phase 18.
+
+## D-076 - Server-to-server shares with least privilege on both layers
+
+**Context:** user shares grant broad share permissions and control access in NTFS (D-044). BK01's shares have a different purpose: each has a single, known writer.
+
+**Decision:** `Backup$` grants Change only to `svc-backup`, `Status$` only to `FS01$`; both grant Full to Administrators and use `EncryptData`. NTFS on `E:\Backup` and `E:\Status`: SYSTEM and Administrators Full, the one writer Modify, nothing inherited. Hidden share names (`$`).
+
+**Alternatives considered:** the user-share model of D-044 - rejected: with a single writer per share, a broad share permission adds nothing, and a second restrictive layer still protects the data if one layer is misconfigured.
+
+**Consequences:** any other account is refused at the share. The first ACL carried an unexplained owner entry from `CREATOR OWNER` (LL-090); [`scripts/16-New-BackupInfrastructure.ps1`](../scripts/16-New-BackupInfrastructure.ps1) removes every explicit entry with `/remove:g` before `/grant:r`.
+
+## D-077 - Backup status marker written by FS01$ from a SYSTEM task
+
+**Context:** repository 2 needs to tell whether the FS01 backup is current without reading the backup itself; the planned PRTG check reads the age of a marker file.
+
+**Decision:** the task `\paknaoo\FS01-BackupStatusMarker` runs as SYSTEM on FS01, triggered by event 4 (backup finished successfully) in `Microsoft-Windows-Backup` with a 30-second delay. It runs `C:\Scripts\Write-BackupStatus.ps1`, which reads `Get-WBSummary` and writes JSON to `\\BK01\Status$\FS01_backup_status.json`: computer, last successful backup time, last result, number of versions and the time written, ISO 8601 with offset. The write goes out as the computer account `FS01$`. `C:\Scripts` allows only SYSTEM and Administrators.
+
+**Alternatives considered:** running the script as `svc-backup` with a stored password - rejected: a password in a scheduled task or script for no gain, since the computer account can write without one.
+
+**Consequences:** tested live: the marker was written about 30 seconds after event 4, and its owner on BK01 is `FS01$`. `LastSuccessfulBackupTime` is the start time of the backup. Anyone who could edit the script would run code as SYSTEM on FS01, hence the folder ACL.
+
+## D-078 - Shadow Copies on FS01 D: as backup layer 1
+
+**Context:** most restores are of a single file deleted or overwritten recently. Server Core has no Shadow Copies GUI.
+
+**Decision:** shadow storage for `D:` on `D:`, maximum 4 GB (10 %). Copies daily at 19:00 and 20:00 by the task `ShadowCopyVolume{24fb4ee2-d308-441e-8b52-ce116e9b34dd}` (the Windows naming convention), SYSTEM, `vssadmin Create Shadow /AutoRetry=15`, run when available if missed. Triggers stored as local time without an offset, like the backup task.
+
+**Alternatives considered:** the default Windows schedule, 07:00 and 12:00 on weekdays - rejected: it would never run in a lab that is on only in the evening (LL-093).
+
+**Consequences:** users and the help desk can restore through Previous Versions. Copies live on the same volume as the data: they protect against deleted or overwritten files, not against the loss of the volume — that is layer 2. A new copy was not reachable by `@GMT` path until Previous Versions had listed the copies (LL-099).
+
+## D-079 - Windows Server Backup of FS01 D: to BK01
+
+**Context:** layer 2 must survive the loss of FS01's data volume.
+
+**Decision:** Windows Server Backup on FS01: volume `D:` only, target `\\BK01\Backup$`, VSS copy backup, daily at 21:00. The system volume is not backed up.
+
+**Alternatives considered:** a full server or bare-metal backup - not chosen: FS01 can be rebuilt (installation, domain join, [`scripts/12-New-FileShares.ps1`](../scripts/12-New-FileShares.ps1)); its data cannot.
+
+**Consequences:** restoring a whole FS01 takes longer: rebuild, then restore `D:` (RPO and RTO note in Phase 17). The backup runs only when the lab is running at 21:00. Only one copy is kept on a network target (D-081). Tested by two scheduled backups and by INC009.
+
+## D-080 - svc-backup in local Backup Operators on FS01
+
+**Context:** the first `Set-WBPolicy` with `svc-backup` failed: a scheduled backup to a network share needs an account in the local Administrators or Backup Operators group (LL-094). The backup task then runs as that account.
+
+**Decision:** `svc-backup` is a member of the **local** Backup Operators group on FS01 only. It has no domain groups. Description: *Windows Server Backup on FS01: local Backup Operators on FS01, write to \\BK01\Backup$ (phase 16, D-080)*. Password set once, entered twice, held only in the password manager.
+
+**Alternatives considered:** the domain Backup Operators group - rejected: it applies to domain controllers and can back up the AD database. Domain Admins or local Administrators - rejected: far more than the task needs.
+
+**Consequences:** the account can read every file on FS01 regardless of NTFS permissions — inherent to a backup account — so it must be protected. **Open risk:** as an ordinary domain user it can still log on interactively to workstations and servers. Denying interactive and remote desktop logon needs a user-rights GPO that must not remove *Log on as a batch job* on FS01, because the backup task runs as this account; moved to Phase 18, with a test that the 21:00 backup still runs.
+
+## D-081 - One backup copy on the network target, accepted for the lab
+
+**Context:** after a second backup, FS01 reported one version, and BK01 held only the newer folder: Windows Server Backup to a network share keeps one copy (`PreserveExistingBackup False`).
+
+**Decision:** accepted. Version history comes from Shadow Copies on FS01 (up to 4 GB, two copies a day).
+
+**Alternatives considered:** a dedicated backup disk for Windows Server Backup, expected to keep several versions (not tested in this lab), or a backup product with a retention policy - the production options. A rotation script on BK01 copying each backup to a dated folder - rejected for the lab: a workaround to maintain, not a fix.
+
+**Consequences:** a file damaged or deleted and not noticed before the next 21:00 backup can be recovered only from Shadow Copies, which sit on the same disk as the data. Not tested: whether an interrupted backup destroys the previous copy.

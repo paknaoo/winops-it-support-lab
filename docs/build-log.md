@@ -207,7 +207,7 @@ From this phase all work runs from WKS-001, with DC01 managed over WinRM.
 
 ## Phase 15 — Second workstation WKS-002
 
-**Dates:** 2026-12-03, 2026-12-04 · **Commit:** _to be added_ · **Evidence:** [phase-15-wks002/validation.md](../evidence/phase-15-wks002/validation.md) · **Incidents:** [INC005](../incidents/INC005-share-permission-read-only.md), [INC007](../incidents/INC007-wrong-group-membership.md)
+**Dates:** 2026-12-03, 2026-12-04 · **Commit:** `ec80881` · **Evidence:** [phase-15-wks002/validation.md](../evidence/phase-15-wks002/validation.md) · **Incidents:** [INC005](../incidents/INC005-share-permission-read-only.md), [INC007](../incidents/INC007-wrong-group-membership.md)
 
 - Validated the fixed share script on FS01: `D:\Shares` is protected before its subfolders are created, and no owner entry remains (**D-068 update**, LL-081).
 - Built WKS-002 (Windows 11 Enterprise, vTPM, VMware time synchronisation off) with a local `wksadmin`. It took its address, DNS server and disabled NetBIOS from DHCP with no local configuration. Gave it a static MAC and a DHCP reservation, 10.20.10.101 (**D-069**, LL-080).
@@ -216,3 +216,18 @@ From this phase all work runs from WKS-001, with DC01 managed over WinRM.
 - Found that the owner of a delegated computer object could grant himself undelegated rights; added `OWNER RIGHTS` with Read Control on both computer OUs (**D-070**, LL-084, LL-086).
 - Tested a user in two department groups: one `T:`, Sales (**D-047 update**).
 - Documented two simulated incidents: a wrong group membership that exposed Finance and did not end with the group removal (**INC007**, **D-072**, **D-073**, LL-082, LL-083, LL-088), and a share permission set to Read whose author could not be traced (**INC005**, LL-089).
+
+## Phase 16 — BK01 and FS01 backup
+
+**Dates:** 2026-12-05, 2026-12-06, 2026-12-07 · **Commit:** _to be added_ · **Evidence:** [phase-16-backup/validation.md](../evidence/phase-16-backup/validation.md) · **Incident:** [INC009](../incidents/INC009-deleted-file-recovery.md)
+
+- Added `H_BK01` and the first rules on BACKUP, ending in `BLOCK: BACKUP default deny`, with two exceptions: SMB from FS01 and administration from WKS-001 (**D-074**). Tested from BK01 before the join. Updated FW01 to OPNsense 26.7.10p2.
+- Built BK01 (Server 2025 Core, static MAC, VMware time synchronisation off). Its clock was eight hours ahead with nothing able to correct it; set from DC01 before the join (**D-075**, LL-091). Sized down to 2 GB after the host ran out of memory (LL-092).
+- Joined BK01 to `OU=Servers` as `adm-sophie.clarke`. The OWNER RIGHTS test was first run by mistake as the Administrator; after a clean-up, the owner got *Access is denied* (**D-070 update**). Server GPOs, Windows LAPS and disabled NetBIOS confirmed.
+- Created the `E:` backup volume, `svc-backup`, and the `Backup$` and `Status$` shares with one writer each, encrypted (**D-076**). Traced an unexplained owner entry to `CREATOR OWNER` and removed it (LL-090).
+- FS01 layer 1: Shadow Copies on `D:` at 19:00 and 20:00 (**D-078**, LL-093). Layer 2: Windows Server Backup of `D:` to BK01 at 21:00 as `svc-backup`, which needed local Backup Operators (**D-079**, **D-080**, LL-094, LL-095). Two scheduled backups ran; the network target keeps one copy only, accepted with Shadow Copies for history (**D-081**).
+- Status marker: a SYSTEM task triggered by the successful-backup event writes JSON to BK01 as `FS01$` (**D-077**).
+- Restored a deleted Finance folder from Windows Server Backup with content, owner and ACLs identical (**INC009**, LL-102). A new shadow copy was reachable by `@GMT` path only after Previous Versions had listed it (LL-099).
+- Wrote [`scripts/16-New-BackupInfrastructure.ps1`](../scripts/16-New-BackupInfrastructure.ps1): idempotent on the existing configuration and corrected five deliberate drifts; the build-from-scratch path has not been run.
+- Resolved the WKS-002 clipboard issue (LL-087). Other lessons: LL-096 – LL-098, LL-100, LL-101.
+- Open: `svc-backup` logon hardening and the creator entries on computer objects (Phase 18); RPO and RTO note (Phase 17); `Start-WBBackup` from a remote session; the join method of BK01 against D-041.
