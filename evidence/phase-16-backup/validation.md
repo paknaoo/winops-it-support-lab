@@ -71,7 +71,7 @@ Session 3 and 4 results are taken from the build session (see *Evidence not capt
 | 34 | Feature | `Install-WindowsFeature Windows-Server-Backup` on FS01 | Installed | PASS — `Success True`, no restart, module with 51 cmdlets |
 | 35 | `svc-backup` writes to `Backup$` | On FS01: `New-PSDrive -Credential`, write, read and delete by UNC path | All succeed; file owner `svc-backup` | PASS — owner `PAKNAOO\svc-backup` shows the identity used |
 | 36 | `svc-backup` cannot write to `Status$` | Same test | Refused | PASS — *Access is denied* on write. The mapping itself succeeded, although `svc-backup` is not on the share ACL; which layer refused the write is not proven |
-| 37 | First `Set-WBPolicy` | `Set-WBPolicy` with `svc-backup` as the target credential | — | FAIL — *the user credentials provided are not a member of the local Administrators or Backup Operators groups* (D-080, LL-094) |
+| 37 | First `Set-WBPolicy` | `Set-WBPolicy` with `svc-backup` as the target credential | — (the plan expected no FS01 rights to be needed) | FAIL — *the user credentials provided are not a member of the local Administrators or Backup Operators groups* (D-080, LL-094) |
 | 38 | Local Backup Operators on FS01 | `Get-LocalGroupMember 'Backup Operators'` | `svc-backup` only | PASS |
 | 39 | Backup policy | `Get-WBPolicy` | `D:` only; `\\BK01\Backup$`; `VssCopyBackup`; 21:00 | PASS — `TargetType Network`, `InheritAcl True`, `PreserveExistingBackup False`; event 99 *A scheduled backup has been configured* |
 | 40 | Identity of the backup task | `\Microsoft\Windows\Backup\Microsoft-Windows-WindowsBackup` | — | Runs as `svc-backup`, not SYSTEM; action `wbadmin.exe start backup -templateId:{…} -quiet` |
@@ -100,7 +100,7 @@ Session 3 and 4 results are taken from the build session (see *Evidence not capt
 
 **Notes**
 
-- **Join method (D-041):** D-041 records pre-staging by the Administrator as the procedure for every server, BK01 included. BK01's object was created by `adm-sophie.clarke` at 14:35:44 (check 14); whether it was pre-staged by her or created by the join itself is not recorded.
+- **Join method (D-041 update):** BK01 was not pre-staged. It was joined from its own console with `Add-Computer -DomainName ad.paknaoo.test -OUPath 'OU=Servers,OU=Computers,OU=PAKNAOO,DC=ad,DC=paknaoo,DC=test' -Credential (Get-Credential 'PAKNAOO\adm-sophie.clarke') -Restart` (as reported); the object was created by the join itself (check 14).
 - **Explicit entries of the owner (check 16):** the listing was taken after the invalid test of check 15, so it does not show which entries existed before it. The entries are the subject of the D-070 update.
 - **Ping in check 5:** the `ping` column of `Test-NetConnection` differs between rows for the same host (`False` with port 389, `True` with port 5985). Not interpreted; it stays with the earlier inconsistent ping results as an open observation.
 - **Warnings from `Add-WBBackupTarget`:** (1) a backup on a remote shared folder may be accessible to others on the network; (2) recovery of individual files from DVDs or other removable media is not supported. The source of (2) is unknown: FS01 has no optical drive, and removing BK01's virtual DVD did not change it. INC009 recovered a single folder from this target, so (2) does not apply to it.
@@ -112,7 +112,7 @@ Session 3 and 4 results are taken from the build session (see *Evidence not capt
 
 - The raw transcript of sessions 3 and 4 (`phase16_wks-001_2026-12-07.txt`, 93,167 bytes) stays in `evidence-raw/` and was not used for this page: checks 13 and 28–51 are recorded as reported from the build session, and the Output section below covers sessions 1 and 2 only. In session 3 two PowerShell windows wrote to the same transcript (LL-097).
 - Session 1 on the BK01 console (checks 5, 10, 11) exists only as screenshots.
-- No evidence of the SERVERS rule with the wrong port (check 3), of BK01's final 2 GB memory setting (check 8), or of the join command itself (check 14).
+- No evidence of the SERVERS rule with the wrong port (check 3), of BK01's final 2 GB memory setting (check 8), or of the `Add-Computer` command itself, run on the BK01 console (check 14).
 - The FW01 configuration exports before and after the update stay on the host: the repository never holds OPNsense XML.
 - The JSON marker file, the `.vhdx` and the WSB XML metadata stay on BK01.
 

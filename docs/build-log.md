@@ -219,15 +219,30 @@ From this phase all work runs from WKS-001, with DC01 managed over WinRM.
 
 ## Phase 16 — BK01 and FS01 backup
 
-**Dates:** 2026-12-05, 2026-12-06, 2026-12-07 · **Commit:** _to be added_ · **Evidence:** [phase-16-backup/validation.md](../evidence/phase-16-backup/validation.md) · **Incident:** [INC009](../incidents/INC009-deleted-file-recovery.md)
+**Dates:** 2026-12-05, 2026-12-06, 2026-12-07 · **Commit:** `22c90ee` · **Evidence:** [phase-16-backup/validation.md](../evidence/phase-16-backup/validation.md) · **Incident:** [INC009](../incidents/INC009-deleted-file-recovery.md)
 
 - Added `H_BK01` and the first rules on BACKUP, ending in `BLOCK: BACKUP default deny`, with two exceptions: SMB from FS01 and administration from WKS-001 (**D-074**). Tested from BK01 before the join. Updated FW01 to OPNsense 26.7.10p2.
 - Built BK01 (Server 2025 Core, static MAC, VMware time synchronisation off). Its clock was eight hours ahead with nothing able to correct it; set from DC01 before the join (**D-075**, LL-091). Sized down to 2 GB after the host ran out of memory (LL-092).
-- Joined BK01 to `OU=Servers` as `adm-sophie.clarke`. The OWNER RIGHTS test was first run by mistake as the Administrator; after a clean-up, the owner got *Access is denied* (**D-070 update**). Server GPOs, Windows LAPS and disabled NetBIOS confirmed.
+- Joined BK01 from its own console with `Add-Computer -OUPath` into `OU=Servers` as `adm-sophie.clarke`, instead of pre-staging (**D-041 update**). The OWNER RIGHTS test was first run by mistake as the Administrator; after a clean-up, the owner got *Access is denied* (**D-070 update**). Server GPOs, Windows LAPS and disabled NetBIOS confirmed.
 - Created the `E:` backup volume, `svc-backup`, and the `Backup$` and `Status$` shares with one writer each, encrypted (**D-076**). Traced an unexplained owner entry to `CREATOR OWNER` and removed it (LL-090).
 - FS01 layer 1: Shadow Copies on `D:` at 19:00 and 20:00 (**D-078**, LL-093). Layer 2: Windows Server Backup of `D:` to BK01 at 21:00 as `svc-backup`, which needed local Backup Operators (**D-079**, **D-080**, LL-094, LL-095). Two scheduled backups ran; the network target keeps one copy only, accepted with Shadow Copies for history (**D-081**).
 - Status marker: a SYSTEM task triggered by the successful-backup event writes JSON to BK01 as `FS01$` (**D-077**).
 - Restored a deleted Finance folder from Windows Server Backup with content, owner and ACLs identical (**INC009**, LL-102). A new shadow copy was reachable by `@GMT` path only after Previous Versions had listed it (LL-099).
 - Wrote [`scripts/16-New-BackupInfrastructure.ps1`](../scripts/16-New-BackupInfrastructure.ps1): idempotent on the existing configuration and corrected five deliberate drifts; the build-from-scratch path has not been run.
 - Resolved the WKS-002 clipboard issue (LL-087). Other lessons: LL-096 – LL-098, LL-100, LL-101.
-- Open: `svc-backup` logon hardening and the creator entries on computer objects (Phase 18); RPO and RTO note (Phase 17); `Start-WBBackup` from a remote session; the join method of BK01 against D-041.
+- Open: `svc-backup` logon hardening and the creator entries on computer objects (Phase 18); RPO and RTO note (Phase 17); `Start-WBBackup` from a remote session.
+
+## Phase 17 — DC01 backups, FW01 restore test and recovery objectives
+
+**Dates:** 2026-12-09, 2026-12-10 · **Commit:** _to be added_ · **Evidence:** [phase-17-backup-recovery/validation.md](../evidence/phase-17-backup-recovery/validation.md) · **Incident:** [INC011](../incidents/INC011-kerberos-time-skew.md)
+
+- Found that FS01's missed 21:00 backup had caught up at start-up before BK01 was running and failed; no status marker was written. Changed the start order to BK01 before FS01 and validated the catch-up (**D-083**, LL-103).
+- Added the SERVERS rule DC01 → BK01 TCP 445, tested before and after with a negative test on 5985, and created `DCBackup$` on BK01 for `DC01$` only, encrypted (**D-082**). A WinRM session on DC01 reaches the share through a forwarded TGT; member servers have no delegation (LL-104).
+- Installed Windows Server Backup on DC01 and ran the first System State backup to BK01 from a SYSTEM task: about 28 minutes, 10.1 GB, AD, Registry and SYSVOL, written as `DC01$`. BK01 now holds the AD database and is a Tier 0 asset (**D-082**).
+- Exported DHCP and backed up all 11 GPOs, both checked against the live server; restored one GPO into an unlinked test GPO with identical settings, then removed it.
+- Replaced the first System State task with one daily script and task: GPO and DHCP every run, System State when seven days old, seven versions kept, copied to BK01 (**D-084**, [`scripts/17-Start-DC01Backup.ps1`](../scripts/17-Start-DC01Backup.ps1)). Tested without and with System State; the network target keeps one System State copy, as for FS01. Fixed the trigger offset and a log filter that dropped `wbadmin` lines (LL-107).
+- Exported the FW01 configuration encrypted to the host, outside the repository, and tested a full restore twice: a test alias created after the export disappeared and all connectivity tests matched the baseline. Traffic outage measured at 22 s (LL-105). Delivers the restore test planned in D-003.
+- Simulated a 30-minute clock skew on WKS-002: the user was not affected, while DC01 logged Kerberos `0x25` failures; fixed by starting the Time service (**INC011**, LL-106).
+- Checked the AD recovery settings: Recycle Bin disabled; all OUs under `OU=PAKNAOO` protected, the built-in `OU=Domain Controllers` not.
+- Recorded the recovery objectives the lab achieves, measured, estimated or untested ([architecture](architecture.md#recovery-objectives)).
+- Open: the first automatic weekly System State (from 2026-12-17) and its log; logging on the new SERVERS rule to be aligned with the FS01 rule. Moved to Phase 18: the AD Recycle Bin decision, protection of `OU=Domain Controllers`, BK01 as a Tier 0 asset, `svc-backup` logon hardening, audit verification with the Kerberos events of this phase. Phase 20: the old FW01 snapshot.

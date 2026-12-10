@@ -11,7 +11,7 @@ All lab segments are host-only VMnets in VMware Workstation Pro 25H2, named with
 | WAN | VMnet8 | (VMware NAT) | 192.168.126.0/24 | 192.168.126.2 (VMware NAT) | Yes | Enabled | Internet access for FW01 |
 | USERS | VMnet12 | `winops-users` | 10.20.10.0/24 | 10.20.10.254 | No | Disabled | Workstations |
 | SERVERS | VMnet13 | `winops-servers` | 10.20.20.0/24 | 10.20.20.254 | No | Disabled | DC01, FS01 |
-| BACKUP | VMnet14 | `winops-backup` | 10.20.30.0/24 | 10.20.30.254 | No | Disabled | BK01; FS01 → BK01 backup traffic only |
+| BACKUP | VMnet14 | `winops-backup` | 10.20.30.0/24 | 10.20.30.254 | No | Disabled | BK01; backup traffic from FS01 and DC01 only |
 | MGMT | VMnet15 | `winops-mgmt` | 10.20.40.0/24 | 10.20.40.254 | Yes — host 10.20.40.1 | Disabled | Host management access (D-001); monitoring and security tooling later |
 
 Only MGMT has a host virtual adapter, so the host cannot bypass the firewall to reach USERS, SERVERS or BACKUP (D-001).
@@ -46,7 +46,7 @@ MGMT is the OPNsense LAN interface, so the default anti-lockout rule protects we
 
 ### Firewall policy
 
-Explicit rules per interface, built on aliases (D-049) and introduced in Phase 13 by the cutover procedure of D-056. Rules are evaluated top-down, first match wins. Each interface ends with a logged block rule (D-050); pass rules are not logged, except DHCP on USERS.
+Explicit rules per interface, built on aliases (D-049) and introduced in Phase 13 by the cutover procedure of D-056. Rules are evaluated top-down, first match wins. Each interface ends with a logged block rule (D-050); pass rules are not logged, except DHCP on USERS and, for now, DC01 → BK01 (Phase 17 evidence, to be aligned).
 
 | Alias | Type | Content |
 |---|---|---|
@@ -86,7 +86,8 @@ Explicit rules per interface, built on aliases (D-049) and introduced in Phase 1
 | 4 | Pass | TCP | SERVERS net | not `N_LAB` | `P_WEB` | Windows Update, Defender |
 | 5 | Pass | ICMP | SERVERS net | `N_LAB` | — | Diagnostics inside the lab |
 | 6 | Pass | TCP | `H_FS01` | `H_BK01` | 445 | Backup data and the status marker (D-074) |
-| 7 | Block, logged | any | any | any | any | `BLOCK: SERVERS default deny` |
+| 7 | Pass, logged | TCP | `H_DC01` | `H_BK01` | 445 | DC01 System State, GPO and DHCP copies (D-082) |
+| 8 | Block, logged | any | any | any | any | `BLOCK: SERVERS default deny` |
 
 **MGMT:** only the automatic rules — anti-lockout to FW01 on TCP 22, 80 (redirect) and 443, `sshlockout`, `virusprot` — and `BLOCK: MGMT default deny`. The host reaches FW01 and nothing else (D-055).
 
@@ -101,7 +102,7 @@ Explicit rules per interface, built on aliases (D-049) and introduced in Phase 1
 | 5 | Pass | TCP | `H_BK01` | not `N_LAB` | `P_WEB` | Internet over HTTP/HTTPS only (D-052) |
 | 6 | Block, logged | any | any | any | any | `BLOCK: BACKUP default deny` |
 
-BK01 starts no connection to FS01 or to USERS; FS01 and WKS-001 reach BK01 through SERVERS rule 6 and USERS rule 7.
+BK01 starts no connection to FS01 or to USERS; FS01 and DC01 reach BK01 through SERVERS rules 6 and 7, WKS-001 through USERS rule 7.
 
 **WAN:** no rules; default block. Outbound internet access uses automatic Source NAT: all lab networks are translated to the WAN interface address.
 
@@ -120,12 +121,14 @@ Traffic between hosts in the same segment (for example workstation to workstatio
 | DNS client | 10.20.20.10, then 127.0.0.1 (D-013) |
 | Management | Remote management enabled; remote desktop disabled; NetBIOS over TCP/IP disabled on the adapter (D-066) |
 | Time | PDC emulator, syncs from `0/1/2.pool.ntp.org` (D-014); VMware time synchronisation fully disabled (D-009, D-015) |
+| Backup | Windows Server Backup feature (Phase 17); task `\paknaoo\DC01-Backup` as SYSTEM, daily 21:30 (D-084); see [Backup](#backup) |
+| Scripts and local backups | `C:\Scripts` and `C:\Backup`: SYSTEM and Administrators only, nothing inherited |
 
 The e1000e adapter was chosen because Windows Setup includes its driver; vmxnet3 would need the VMware Tools driver during installation.
 
 IPv6 remains enabled in Windows on DC01, as Microsoft does not support disabling it on domain controllers. The lab is IPv4-only at the network level (D-004).
 
-**Recovery:** DC01 is not restored from VMware snapshots. A snapshot restore rolls the AD database back in time: every change since the snapshot is lost, including computer account password changes, which breaks the secure channel of domain members; with more than one DC it also causes USN rollback. The temporary snapshot allowed by D-016 was deleted before the first domain join in Phase 09. DC01 is protected by System State backup from Phase 17; until then it has no backup at all, including of the schema extended in Phase 14.
+**Recovery:** DC01 is not restored from VMware snapshots. A snapshot restore rolls the AD database back in time: every change since the snapshot is lost, including computer account password changes, which breaks the secure channel of domain members; with more than one DC it also causes USN rollback. The temporary snapshot allowed by D-016 was deleted before the first domain join in Phase 09. Since Phase 17 DC01 has a System State backup on BK01 (D-082, D-084). With a single DC, a restore in Directory Services Restore Mode rolls the whole directory back to the backup; it has not been tested, because DC01 is not restored in this lab. The AD Recycle Bin is disabled (Phase 18 decision).
 
 ## FS01 — file server
 
@@ -212,7 +215,7 @@ Backup (Phase 16): Shadow Copies on `D:` (D-078), Windows Server Backup of `D:` 
 
 | Property | Value |
 |---|---|
-| Hostname | `BK01.ad.paknaoo.test`, in `OU=Servers`; object created by `adm-sophie.clarke`, who is its owner |
+| Hostname | `BK01.ad.paknaoo.test`, in `OU=Servers`; joined with `Add-Computer -OUPath` by `adm-sophie.clarke`, who is the object's owner (D-041 update) |
 | OS | Windows Server 2025, Server Core |
 | Resources | 2 GB RAM (about 12 GB during installation, LL-092), 2 vCPU; NVMe disks: 60 GB system, 80 GB backup |
 | Backup volume | `E:`, GPT, NTFS, label *Backup* |
@@ -228,8 +231,11 @@ Backup (Phase 16): Shadow Copies on `D:` (D-078), Windows Server Backup of `D:` 
 |---|---|---|---|---|
 | `Backup$` | `E:\Backup` | Administrators Full, `svc-backup` Change | SYSTEM F, Administrators F, `svc-backup` M; nothing inherited | `EncryptData` (D-076) |
 | `Status$` | `E:\Status` | Administrators Full, `FS01$` Change | SYSTEM F, Administrators F, `FS01$` M; nothing inherited | `EncryptData` (D-076) |
+| `DCBackup$` | `E:\DCBackup` | Administrators Full, `DC01$` Change | SYSTEM F, Administrators F, `DC01$` M; nothing inherited | `EncryptData` (D-082) |
 
-Built and checked by [`scripts/16-New-BackupInfrastructure.ps1`](../scripts/16-New-BackupInfrastructure.ps1), together with the FS01 side of the backup.
+`Backup$` and `Status$` are built and checked by [`scripts/16-New-BackupInfrastructure.ps1`](../scripts/16-New-BackupInfrastructure.ps1), together with the FS01 side of the backup. `DCBackup$` was created by hand in Phase 17 and is not yet in a script.
+
+**Tier 0:** `DCBackup$` holds DC01's System State, including the AD database. Anyone with administrative rights on BK01 can read it: Domain Admins and, through `GPO-SRV-LAPS`, `GG_IT_SYSADMINS` (D-082). Mitigation in Phase 18.
 
 ## Backup
 
@@ -238,12 +244,41 @@ Built and checked by [`scripts/16-New-BackupInfrastructure.ps1`](../scripts/16-N
 | 1 — Shadow Copies | `D:` on FS01, shadow storage on `D:`, max 4 GB (D-078) | FS01 | Daily 19:00 and 20:00 | A deleted or overwritten file or folder, by the user or help desk through Previous Versions |
 | 2 — Windows Server Backup | `D:` on FS01, VSS copy backup (D-079) | `\\BK01\Backup$`, one copy only (D-081) | Daily 21:00, as `svc-backup` (D-080) | Anything on `D:`, including loss of the volume (INC009) |
 | Status marker | JSON with the last successful backup, written as `FS01$` (D-077) | `\\BK01\Status$\FS01_backup_status.json` | 30 s after each successful backup (event 4) | — (read by monitoring in repository 2) |
+| DC01 System State | AD database, SYSVOL, registry, as `DC01$` (D-082) | `\\BK01\DCBackup$\WindowsImageBackup`, one copy only | Within the 21:30 task when the last success is 7 days old (D-084) | The whole directory, in DSRM — not tested |
+| DC01 configuration | `Backup-GPO -All` and `Export-DhcpServer -Leases` (D-084) | `C:\Backup` on DC01 and `\\BK01\DCBackup$\Config`, 7 versions each | Daily 21:30, as SYSTEM | One GPO (`Import-GPO`, tested); DHCP (`Import-DhcpServer`, not tested) |
+| FW01 configuration | Encrypted XML export, by hand after changes | The host, outside the repository | After changes | Full restore with reboot, tested (Phase 17) |
 
-Not backed up: FS01's system volume (FS01 is rebuilt, D-079); DC01 (System State backup in Phase 17); BK01 itself, which holds the only backup copy.
+Not backed up: FS01's system volume (FS01 is rebuilt, D-079); BK01 itself, which holds the only off-host copies.
 
 Restore from layer 2 in a remote session: give the target explicitly, `Get-WBBackupSet -BackupTarget (New-WBBackupTarget -NetworkPath '\\BK01\Backup$' -Credential <svc-backup>)`, then `Start-WBFileRecovery -Recursive` to the original location (LL-102, INC009). Restore from layer 1 by command line: open Previous Versions first (LL-099).
 
 The scheduled backup cannot be started on demand; to test it, add a schedule time a few minutes ahead and set it back afterwards (LL-095).
+
+The FS01 backup task catches up after a missed 21:00, a few minutes after FS01 starts; BK01 must be running by then (D-083, LL-103). The DC01 task also has `StartWhenAvailable`; DC01 starts before BK01, and a catch-up of the DC01 task after a missed 21:30 has not been observed yet.
+
+### Recovery objectives
+
+The lab has no business targets, so this records what it **achieves**, marked as measured, estimated or untested. The lab runs only in evening sessions, so every RPO applies only while it is running.
+
+| Asset | Layer | RPO | RTO | Status |
+|---|---|---|---|---|
+| FS01 files | Shadow Copies on `D:` (19:00, 20:00) | Last snapshot | Minutes, user self-service (Previous Versions) | Works (Phase 16); restore time not measured |
+| FS01 files | Windows Server Backup to BK01 (21:00, catch-up at start, D-083) | Last 21:00 run, or the start of the next session if 21:00 was missed | Single folder: minutes; the recovery operation itself about 1 s (INC009) | Measured |
+| Whole FS01 | Rebuild (installation, join, scripts 12 and 16) and restore of `D:` | As above | Not measured | Estimate only |
+| AD (DC01) | System State, every 7 days (D-084) | Up to 7 days plus the time to the next session | Restore in DSRM | **Untested** — DC01 is not restored in this lab |
+| GPOs | `Backup-GPO`, daily, 7 versions | Up to one lab day | Minutes per GPO | Restore tested (`Import-GPO`) |
+| DHCP | Export daily, 7 versions; built-in database backup every 60 minutes on DC01 | One lab day (60 minutes locally) | `Import-DhcpServer` | Import untested |
+| FW01 | Encrypted export, by hand after changes | Last export | About 1 minute from the click; 22 s without traffic (restore on a running FW01) | Measured; a full rebuild after losing the VM is not measured |
+
+Limitations:
+
+1. Every layer has a history on the same machine that does not survive losing that machine: Shadow Copies on FS01, the 60-minute DHCP backup on DC01, the configuration history on FW01. Each needs its off-host copy.
+2. The off-host copies keep **one version** for Windows Server Backup and System State on a network share (D-081, confirmed for DC01 on 2026-12-10). History exists only for Shadow Copies, GPOs (7) and DHCP (7).
+3. One physical host and one SSD: no 3-2-1 — two copies, one medium, nothing off-site.
+4. No immutable copy: `DC01$` and `svc-backup` have Modify on their shares and can delete their own backups. Malware running as SYSTEM on DC01 could delete the DC01 backups.
+5. BK01 holds Tier 0 data (D-082).
+6. One DC: in production a second DC is the first line of AD resilience; backups are for forest recovery, corruption or a bad change that has replicated.
+7. The AD Recycle Bin is **disabled** (checked 2026-12-10). A deleted AD object can come back only from System State, which rolls the whole directory back to the backup. OUs under `OU=PAKNAOO` are protected from accidental deletion; the built-in `OU=Domain Controllers` is not; user objects are not protected by default.
 
 ## Evidence flow
 
@@ -300,7 +335,7 @@ ad.paknaoo.test
     └── Disabled Objects     leavers
 ```
 
-All 17 OUs are protected from accidental deletion (D-017). The structure is created by [`scripts/07-New-ADStructure.ps1`](../scripts/07-New-ADStructure.ps1) (D-020).
+All 17 OUs are protected from accidental deletion (D-017); the built-in `OU=Domain Controllers` is not (checked 2026-12-10). The AD Recycle Bin is disabled (Phase 18 decision). The structure is created by [`scripts/07-New-ADStructure.ps1`](../scripts/07-New-ADStructure.ps1) (D-020).
 
 ### Naming conventions
 
@@ -449,14 +484,16 @@ Hierarchy: `pool.ntp.org` (three peers) → DC01, PDC emulator, reliable time so
 
 VMware does not set the time of DC01 at all (D-015).
 
+A Windows client 30 minutes ahead still logged on and reached its share: the client measured the skew and its requests succeeded, while DC01 logged 4769 with status `0x25` (INC011, LL-106). Who changed the time is recorded in the System log, Kernel-General ID 1.
+
 ## Lab operation
 
-- Start order: FW01 → DC01 → other servers → workstations. Start workstations only when DC01 is fully up; DHCP answers about 2.5 minutes after DC01 starts (D-058, INC012).
+- Start order: FW01 → DC01 → BK01 → FS01 → workstations. BK01 before FS01, so that a missed backup catches up successfully (D-083). Start workstations only when DC01 is fully up; DHCP answers about 2.5 minutes after DC01 starts (D-058, INC012).
 - At the start of each session: `w32tm /resync` on DC01.
 - Shut down cleanly; never suspend a VM. Remote shutdown of a server: `Invoke-Command -ComputerName <server> { Stop-Computer -Force }` (LL-071).
 - During updates, shut down the VMs that are not needed; the host ran out of memory once (LL-092).
-- The FS01 backup runs at 21:00 only if the lab is running then (D-079).
-- Evaluation licences, measured on 2026-12-06: DC01 to 2027-04-13 and FS01 to 2027-04-27, one rearm left each; WKS-001 to 2027-01-23, two rearms left, rearm planned for 9–16 January 2027. BK01 and WKS-002 not yet measured.
+- The FS01 backup runs at 21:00 and the DC01 task at 21:30; a missed run catches up after the next start (D-079, D-083, D-084).
+- Evaluation licences, measured on 2026-12-06: DC01 to 2027-04-13 and FS01 to 2027-04-27, one rearm left each; WKS-001 to 2027-01-23, two rearms left, rearm planned for 9–16 January 2027. WKS-002, measured on 2026-12-10: to 2027-03-03, two rearms left. BK01 not yet measured.
 
 ## Firewall log: expected entries
 
@@ -474,8 +511,8 @@ The Live View *contains* filter matches part of a value: port `137` also matches
 
 - FW01 is administered as root (by key only); a named administrator account with `sudo` is the production practice (D-054).
 - Monitoring from MGMT (repository 2) has no rules yet; MGMT is blocked from every lab segment (D-055).
-- The OPNsense configuration after Phase 13 is to be exported to the host, outside the repository, in Phase 17.
-- DC01 has no backup until Phase 17; the schema has been extended for Windows LAPS since the last possible restore point.
+- The FW01 configuration is exported by hand after changes; nothing schedules it. FW01 still has an old VMware snapshot from after installation; reverting it would remove the configuration of Phases 02–17 (Phase 20).
+- DC01's System State backup has never been restored (no DC01 restores in this lab); the network target keeps one copy.
 - The built-in Administrator is still used for configuration work, including local administration on WKS-002, and is the only member of Schema Admins. Best practice keeps Schema Admins empty except during a schema change.
 - The DSRM password on DC01 is not managed by Windows LAPS (D-062).
 - A Domain Admin can grant itself LAPS decryption; this is logged, but it is accountability, not a boundary (D-063).
@@ -486,9 +523,11 @@ The Live View *contains* filter matches part of a value: port `137` also matches
 - A user in two department groups gets only one `T:` (D-047 update).
 - Changes to share permissions are not audited: the `File Share` audit subcategory is off (INC005, Phase 18).
 - With fast logon optimisation, group changes reach the local token and drive mappings one logon late; an open SMB session keeps its access until it is closed (D-072, D-073).
-- Windows Server Backup keeps one copy on BK01; version history depends on Shadow Copies on the same disk as the data (D-081). Whether an interrupted backup destroys the previous copy is not tested.
-- The backup runs only if the lab is running at 21:00; FS01's system volume is not backed up. RPO and RTO note in Phase 17 (D-079).
-- BK01 holds the only backup copy and is not backed up itself.
+- Windows Server Backup keeps one copy on BK01, for FS01 and for DC01; version history for FS01 depends on Shadow Copies on the same disk as the data (D-081). Whether an interrupted backup destroys the previous copy is not tested.
+- Backups run only while the lab is running; FS01's system volume is not backed up. See [Recovery objectives](#recovery-objectives).
+- BK01 holds the only off-host copies and is not backed up itself. It holds the AD database, so it is a Tier 0 asset, administered today by Domain Admins and `GG_IT_SYSADMINS` (D-082, Phase 18).
+- No immutable backup copy: `DC01$` and `svc-backup` can delete their own backups.
+- The AD Recycle Bin is disabled and `OU=Domain Controllers` is not protected from accidental deletion (Phase 18).
 - `svc-backup` can read all FS01 data and can still log on interactively to workstations and servers; logon hardening in Phase 18 (D-080).
 - Explicit entries granted to the creator of a computer object remain on new computer objects; `OWNER RIGHTS` does not remove them (D-070 update, Phase 18).
 - `Start-WBBackup` with the saved policy fails from a remote session; cause not proven (LL-102).

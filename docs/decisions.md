@@ -855,3 +855,51 @@
 **Alternatives considered:** a dedicated backup disk for Windows Server Backup, expected to keep several versions (not tested in this lab), or a backup product with a retention policy - the production options. A rotation script on BK01 copying each backup to a dated folder - rejected for the lab: a workaround to maintain, not a fix.
 
 **Consequences:** a file damaged or deleted and not noticed before the next 21:00 backup can be recovered only from Shadow Copies, which sit on the same disk as the data. Not tested: whether an interrupted backup destroys the previous copy.
+
+## D-041 update (2026-12-06) - BK01 joined with -OUPath instead of pre-staging
+
+**Finding:** BK01 was not pre-staged with `New-ADComputer`. It was joined from its own console with `Add-Computer -DomainName ad.paknaoo.test -OUPath 'OU=Servers,OU=Computers,OU=PAKNAOO,DC=ad,DC=paknaoo,DC=test' -Credential (Get-Credential 'PAKNAOO\adm-sophie.clarke') -Restart`. Checked from WKS-001: the object was created directly in `OU=Servers`; `mS-DS-CreatorSID` empty, so it was created through the systems administration delegation (D-061), not the machine account quota (LL-085); owner `adm-sophie.clarke`; `OWNER RIGHTS` ReadControl inherited (D-070); event 4741 on DC01 at 14:35:44 with subject `adm-sophie.clarke` ([Phase 16 validation](../evidence/phase-16-backup/validation.md), check 14).
+
+**Decision:** for BK01, `Add-Computer -OUPath` replaced pre-staging.
+
+**Alternatives considered:** pre-staging by the Administrator, as for FS01 - not used: `-OUPath` gives the same outcome as D-041 in one step. Without `-OUPath` the object would go to `OU=Workstations` (`redircmp`, D-018); with it, the server receives server policies from its first start.
+
+**Consequences:** the creation event (4741) is attributed to a named systems administrator rather than the break-glass account. FS01 remains pre-staged, as built in Phase 11.
+
+## D-082 - DC01 System State to a dedicated share on BK01, written by a SYSTEM task
+
+**Context:** DC01 had no backup at all, including of the schema extended in Phase 14. DC01 is not restored from VMware snapshots after promotion (Architecture → DC01 → Recovery, D-016). A backup kept only on DC01 would be lost with the VM.
+
+**Decision:** `wbadmin start systemstatebackup` writes to `\\BK01\DCBackup$`. It runs from a scheduled task as SYSTEM, so on the network it authenticates as the computer account `DC01$`; there is no password anywhere. Share and NTFS follow D-076: NTFS on `E:\DCBackup` grants SYSTEM and Administrators Full and `PAKNAOO\DC01$` Modify, with inheritance removed and no owner entry; the share grants Administrators Full and `DC01$` Change, with `EncryptData`. A new SERVERS rule passes `H_DC01` → `H_BK01` TCP 445 (*DC01 to BK01: SMB system state backup*), above `BLOCK: SERVERS default deny`.
+
+**Alternatives considered:** a second local disk on DC01 - rejected: no protection against losing the VM. `wbadmin start backup -user -password` - rejected: a password on the command line. A service account in the domain Backup Operators group - rejected: a Tier 0 privilege (D-080). `wbadmin start systemstatebackup` accepts a UNC target but has no credential parameter, so its identity is whoever runs it; a SYSTEM task gives a fixed identity without a password, the same pattern as D-077.
+
+**Consequences:** tested on 2026-12-09 and 2026-12-10: 21 files on BK01 owned by `DC01$`, `WindowsImageBackup` inheriting the three entries of `E:\DCBackup` ([Phase 17 validation](../evidence/phase-17-backup-recovery/validation.md), checks 11–19, 29–31). The network target keeps one copy, as for FS01 (D-081). **Accepted risk:** the backup contains the AD database, so **BK01 is now a Tier 0 asset**: anyone with administrative rights on BK01 can read it — Domain Admins and, through `GPO-SRV-LAPS`, `GG_IT_SYSADMINS`. `DC01$` can also delete its own backups. Mitigation in Phase 18. The backup has not been restored: DC01 is not restored in this lab.
+
+## D-083 - Lab start-up order puts the backup target before its source
+
+**Context:** the Windows Server Backup task on FS01 has `StartWhenAvailable True`. When 21:00 is missed because the lab is off, the backup catches up a few minutes after FS01 starts. On 2026-12-09 it ran before BK01 was up and failed (LL-103).
+
+**Decision:** start order FW01 → DC01 → **BK01 → FS01** → WKS-001 (previously FS01 before BK01).
+
+**Alternatives considered:** disabling `StartWhenAvailable` - rejected: loses the catch-up. Keeping the order - rejected: a failed backup at almost every start.
+
+**Consequences:** validated on 2026-12-10: the catch-up succeeded and the status marker was written. If the lab is off at 21:00, the changes of a session are backed up at the start of the next one; between shutdown and the next start they exist only on FS01.
+
+## D-084 - DC01 backup automation: one daily task, System State by age
+
+**Context:** System State takes about 30 minutes on a 2 GB DC (28 and 36 minutes measured). Run every day, with catch-up, it would load DC01 at the start of almost every evening session. Configuration changes are more frequent and cheap to keep: GPO backup 427 KB, DHCP export 34 KB.
+
+**Decision:** one script, `C:\Scripts\Start-DC01Backup.ps1` ([`scripts/17-Start-DC01Backup.ps1`](../scripts/17-Start-DC01Backup.ps1), version 2026-12-10.2), and one task, `\paknaoo\DC01-Backup`: SYSTEM, daily at 21:30 local time, `StartWhenAvailable`, two-hour limit. Each run:
+
+1. `Backup-GPO -All` to `C:\Backup\GPO\<stamp>`;
+2. `Export-DhcpServer -Leases` to `C:\Backup\DHCP\dhcp_export_<stamp>.xml`;
+3. copies both to `\\BK01\DCBackup$\Config\<stamp>`;
+4. keeps the newest seven versions locally and on BK01;
+5. runs System State only when the last success, read from `C:\Backup\systemstate_last_success.txt`, is seven days old or more; `-IncludeSystemState` forces it.
+
+The exit code is the number of failed steps (0 = success). The small steps run first, so a System State failure does not lose the exports. `C:\Scripts` and `C:\Backup` allow only SYSTEM and Administrators.
+
+**Alternatives considered:** two tasks, daily configuration and Sunday System State - rejected: both would run at 21:30 on Sundays, and after a break both would catch up in the same minute into the same folder. Everything daily - rejected: load on DC01. Manual - rejected: nobody remembers.
+
+**Consequences:** tested by a run without System State and by a run with the state file set to an old date ([Phase 17 validation](../evidence/phase-17-backup-recovery/validation.md), checks 25–33). RPO for AD is up to seven days plus the time to the next session. The trigger created with `New-ScheduledTaskTrigger` was stored with `+00:00` and was reset to local time without an offset, consistent with the FS01 triggers (LL-107). DC01 memory stays at 2 GB: 22 % free during System State, 38 % after; to be revisited if monitoring in repository 2 shows sustained pressure. Open: the first automatic weekly System State (due from 2026-12-17) has to show the NTDS and Dhcp Jet Writer lines in the log of version .2.

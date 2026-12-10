@@ -888,7 +888,7 @@ Once the Domain profile was configured in Advanced Security, the GPO report show
 
 **Phase:** 16 · **Date:** 2026-12-07
 
-**What happened:** `Set-WBPolicy` refused `svc-backup`: the account must be in the local Administrators or Backup Operators group. Once it was in Backup Operators, the backup task ran as `svc-backup`, not as SYSTEM. Both points were predicted the other way.
+**What happened:** The Phase 16 plan stated that Windows Server Backup reads files as SYSTEM, so `svc-backup` would need no rights on FS01. That was wrong. `Set-WBPolicy` refused the schedule until the account was in the local Administrators or Backup Operators group on FS01, and the scheduled backup task runs as `svc-backup`, not as SYSTEM.
 
 **Change:** `svc-backup` in local Backup Operators on FS01 (D-080).
 
@@ -961,3 +961,56 @@ Once the Domain profile was configured in Advanced Security, the GPO report show
 **What happened:** In a remote session from WKS-001, `Start-WBBackup -Policy (Get-WBPolicy)` failed with *Windows Backup cannot read the backup destination*, and no event was logged. `Get-WBBackupSet` and `Start-WBFileRecovery` with the target given as `New-WBBackupTarget -NetworkPath … -Credential` worked (INC009). `Start-WBBackup` with an explicit target was not tried, so the cause is not proven.
 
 **Takeaway:** In a remote session, pass the network target and its credential explicitly rather than relying on the saved policy.
+
+## LL-103 — A catch-up backup fails if its target starts after the source
+
+**Phase:** 17 · **Date:** 2026-12-09
+
+**What happened:** FS01's Windows Server Backup task (`\Microsoft\Windows\Backup\Microsoft-Windows-WindowsBackup`) has `StartWhenAvailable True`. On 2026-12-09 FS01 started at 08:52:47, the missed 21:00 backup ran at 09:00:03 and failed at 09:00:41 (event 19, `0x80780071` *The remote shared folder does not exist*). BK01 started only at 09:02:02. The status marker was not written; its task last ran on 2026-12-07, which is D-077 working as designed.
+
+**Change:** BK01 now starts before FS01 (D-083). Validated on 2026-12-10.
+
+**Takeaway:** A missed scheduled job that catches up at start-up depends on the start order of everything it needs.
+
+## LL-104 — The WinRM double hop works to a DC, not to member servers
+
+**Phase:** 17 · **Date:** 2026-12-09
+
+**What happened:** In a WinRM session from WKS-001 to DC01, `klist` showed a `krbtgt` ticket with the flags `forwardable forwarded`, and DC01 opened `\\BK01\DCBackup$` as the administrator. Only DC01 has `TrustedForDelegation True`, the default for a domain controller; FS01, BK01, WKS-001 and WKS-002 have `False`. That is consistent with LL-102, where FS01 sessions needed explicit credentials for the network target, but the cause of LL-102 is still not proven.
+
+**Takeaway:** Every administrator who connects to a DC leaves a TGT there. That is acceptable on a Tier 0 server; never give member servers unconstrained delegation.
+
+## LL-105 — Start an outage measurement before the action, with a short timeout
+
+**Phase:** 17 · **Date:** 2026-12-10
+
+**What happened:** The first measurement of the FW01 restore used a `Test-NetConnection` loop. `Test-NetConnection` waits about 20 s before returning `False`, and according to the build session the loop started only after FW01 had already begun to reboot; its figures were unusable. The second measurement used a TCP connect with a 1 s timeout every ~1.5 s, started before *Restore* was clicked: 22 s without traffic.
+
+**Change:** `[Net.Sockets.TcpClient]::new().ConnectAsync(<host>, <port>).Wait(1000)` in a loop.
+
+**Takeaway:** Start the probe before the change, and use a probe whose timeout is shorter than the outage you want to measure.
+
+## LL-106 — A 30-minute clock skew did not break Kerberos for the user
+
+**Phase:** 17 · **Date:** 2026-12-10
+
+**What happened:** With WKS-002 30 minutes ahead (INC011), the user logged on and opened the department share. DC01 logged 4769 with status `0x25` (*clock skew too great*) from WKS-002, and `klist tgt` on WKS-002 showed `TimeSkew -29:59`: the client had measured the skew, and its requests went on to succeed. `MaxClockSkew` was the default 5 minutes. Starting the Windows Time service corrected the clock at once (Kernel-General ID 1 by `svchost.exe`, −1799.96 s; Time-Service ID 35); `w32tm /resync /force` itself returned *no time data was available*.
+
+**Takeaway:** The five-minute tolerance did not show up as a user-facing failure here; the skew is visible on the DC and in the timestamps. To find who changed the time, read the System log, Kernel-General ID 1 (process and change).
+
+## LL-107 — PowerShell pitfalls found while scripting Phase 17
+
+**Phase:** 17 · **Date:** 2026-12-09 to 2026-12-10
+
+**What happened:**
+
+- `Select-String` results returned from `Invoke-Command` display as blank lines; return `.Line` or `.LineNumber`.
+- `@($null).Count` is 1: a task with no trigger was counted as having one. Count with `Measure-Object`.
+- Objects of different types returned from one remote block are formatted with the first object's columns, so the later ones show blank columns. Return strings or use `Format-List`.
+- With `$ErrorActionPreference = 'Stop'` in Windows PowerShell 5.1, any stderr line from a native program such as `wbadmin` stops the script; switch to `Continue` around the call.
+- `New-ScheduledTaskTrigger -At` stores a UTC offset in `StartBoundary`.
+- The first log filter of `Start-DC01Backup.ps1` dropped `wbadmin` lines such as *The backup of files reported by 'NTDS' is complete.* Version .2 splits captured lines on CR before removing the pure progress lines; tested on sample lines. That `wbadmin` joins lines with CR is a hypothesis; the fix works either way.
+
+**Change:** `Start-DC01Backup.ps1` version 2026-12-10.2; trigger reset to local time without an offset.
+
+**Takeaway:** Check the output of a remote or scheduled script against a known-good run, not only its exit code.
