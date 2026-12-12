@@ -234,7 +234,7 @@ From this phase all work runs from WKS-001, with DC01 managed over WinRM.
 
 ## Phase 17 — DC01 backups, FW01 restore test and recovery objectives
 
-**Dates:** 2026-12-09, 2026-12-10 · **Commit:** _to be added_ · **Evidence:** [phase-17-backup-recovery/validation.md](../evidence/phase-17-backup-recovery/validation.md) · **Incident:** [INC011](../incidents/INC011-kerberos-time-skew.md)
+**Dates:** 2026-12-09, 2026-12-10 · **Commit:** `b3b0276` · **Evidence:** [phase-17-backup-recovery/validation.md](../evidence/phase-17-backup-recovery/validation.md) · **Incident:** [INC011](../incidents/INC011-kerberos-time-skew.md)
 
 - Found that FS01's missed 21:00 backup had caught up at start-up before BK01 was running and failed; no status marker was written. Changed the start order to BK01 before FS01 and validated the catch-up (**D-083**, LL-103).
 - Added the SERVERS rule DC01 → BK01 TCP 445, tested before and after with a negative test on 5985, and created `DCBackup$` on BK01 for `DC01$` only, encrypted (**D-082**). A WinRM session on DC01 reaches the share through a forwarded TGT; member servers have no delegation (LL-104).
@@ -246,3 +246,19 @@ From this phase all work runs from WKS-001, with DC01 managed over WinRM.
 - Checked the AD recovery settings: Recycle Bin disabled; all OUs under `OU=PAKNAOO` protected, the built-in `OU=Domain Controllers` not.
 - Recorded the recovery objectives the lab achieves, measured, estimated or untested ([architecture](architecture.md#recovery-objectives)).
 - Open: the first automatic weekly System State (from 2026-12-17) and its log; logging on the new SERVERS rule to be aligned with the FS01 rule. Moved to Phase 18: the AD Recycle Bin decision, protection of `OU=Domain Controllers`, BK01 as a Tier 0 asset, `svc-backup` logon hardening, audit verification with the Kerberos events of this phase. Phase 20: the old FW01 snapshot.
+
+## Phase 18 — Audit verification and hardening
+
+**Date(s):** 2026-12-12 · **Commit:** _to be added_ · **Evidence:** [phase-18-audit-hardening/validation.md](../evidence/phase-18-audit-hardening/validation.md) · **Incident(s):** none
+
+- Took a read-only inventory of the audit policy, GPOs, logon rights, `svc-backup` logon history and computer object ACLs on DC01, FS01 and BK01: 17 identical audit subcategories from GPO-Audit-Policy at the domain root, no File Share auditing, no Deny logon rights in any GPO.
+- Tested what the audit trail records: account and group changes were logged, but creating or deleting an OU left no trace. Added an audit entry on `OU=PAKNAOO` and proved it with the same test before and after (**D-086**, LL-108).
+- Enabled File Share auditing on FS01 only, through a filtered GPO; a test share change now records who changed it and the old and new permissions (**D-087**, LL-109, LL-111). Closes the audit gap of INC005.
+- Denied local and RDP logon to `svc-backup` on every domain machine; batch and network logon untouched; the 21:00 backup ran as before (**D-088**). Closes the open risk of D-080.
+- Moved BK01 to a new protected OU, `Tier0Servers`, with its own LAPS policy whose only decryptor is an empty group, `GG_T0_ADMINS`; owner set to Domain Admins (**D-089**). The break-glass read worked, but WKS-001 kept decrypting after leaving the group, even after a reboot (LL-110).
+- Enabled the AD Recycle Bin and tested a restore of a deleted group with its membership; the restore is audited as 5138 (**D-090**). Protected `OU=Domain Controllers` (**D-085**).
+- Enabled logging on the FS01 → BK01 rule, so both SMB rules to BK01 log (**D-091**); disabled sleep on WKS-001 (**D-092**, LL-112).
+- Checked the computer object ACLs: no creator entries on BK01 and WKS-002, which were cleaned with `dsacls /R` in Phases 15–16; no clean-up needed (**D-070 update**).
+- Verified Kerberos auditing with a user logon after two wrong passwords; checked the DC01-Backup and FS01 catch-ups after start-up and the regular 21:00 and 21:30 runs.
+- Added [`scripts/18-Set-AuditAndTier0.ps1`](../scripts/18-Set-AuditAndTier0.ps1) for D-085 – D-090, tested on the existing state, after deliberate drift and on a repeat run.
+- Open: the first automatic weekly System State and its log; daily volume of D-086 events; whether LL-110 persists; the DC01-Backup catch-up margin (BK01 up for 23 s); creator entries on the next computer object created by a delegated role; optionally, an FS01 catch-up with D-088 in place.

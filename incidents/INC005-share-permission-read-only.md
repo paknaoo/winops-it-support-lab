@@ -71,5 +71,5 @@ PS> dir T:\
 
 ## Follow-up
 
-- **Audit gap:** changes to share permissions leave no trace with the current audit policy, so the "who" of this incident is lost. Whether to enable `Audit File Share` (or `Detailed File Share`, which is far noisier) is decided in Phase 18.
+- **Audit gap:** changes to share permissions leave no trace with the current audit policy, so the "who" of this incident is lost. Whether to enable `Audit File Share` (or `Detailed File Share`, which is far noisier) is decided in Phase 18. **Resolved in Phase 18 (2026-12-12):** `Audit File Share` on FS01 only (D-087); a test share change now records 5143 with the author and the old and new permissions.
 - **Help desk check order:** for "can open but cannot save" on a share, check the share permissions as well as NTFS. With broad share permissions by design (D-044), a share that is not set to Change is itself the anomaly.

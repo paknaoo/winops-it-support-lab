@@ -903,3 +903,104 @@ The exit code is the number of failed steps (0 = success). The small steps run f
 **Alternatives considered:** two tasks, daily configuration and Sunday System State - rejected: both would run at 21:30 on Sundays, and after a break both would catch up in the same minute into the same folder. Everything daily - rejected: load on DC01. Manual - rejected: nobody remembers.
 
 **Consequences:** tested by a run without System State and by a run with the state file set to an old date ([Phase 17 validation](../evidence/phase-17-backup-recovery/validation.md), checks 25–33). RPO for AD is up to seven days plus the time to the next session. The trigger created with `New-ScheduledTaskTrigger` was stored with `+00:00` and was reset to local time without an offset, consistent with the FS01 triggers (LL-107). DC01 memory stays at 2 GB: 22 % free during System State, 38 % after; to be revisited if monitoring in repository 2 shows sustained pressure. Open: the first automatic weekly System State (due from 2026-12-17) has to show the NTDS and Dhcp Jet Writer lines in the log of version .2.
+
+## D-085 - Protect OU=Domain Controllers from accidental deletion
+
+**Context:** the Phase 17 and Phase 18 checks showed every OU under `OU=PAKNAOO` protected, but not the built-in `OU=Domain Controllers`.
+
+**Decision:** `ProtectedFromAccidentalDeletion = True` on `OU=Domain Controllers`.
+
+**Alternatives considered:** keeping the default - rejected: the OU holds the only DC and the link of the Default Domain Controllers Policy.
+
+**Consequences:** an explicit Deny Everyone `Delete, DeleteTree` entry on the OU; reversible. Validated in the [Phase 18 validation](../evidence/phase-18-audit-hardening/validation.md), check 12, and kept by the Phase 18 script.
+
+## D-086 - SACL on OU=PAKNAOO for directory change auditing
+
+**Context:** *Directory Service Changes* auditing is enabled on DC01 (GPO-Audit-Policy), but the only audit entries on `OU=PAKNAOO` were the two inherited defaults: Everyone, WriteProperty, Success, on `gPLink` and `gPOptions` of OUs. A test showed that creating and deleting an OU and a group produced only the Account Management events for the group, and nothing for the OU.
+
+**Decision:** one explicit audit entry on `OU=PAKNAOO`: Everyone, Success, `CreateChild, DeleteChild, Delete, DeleteTree, WriteProperty`, all properties, inherited by all descendants.
+
+**Alternatives considered:** an entry on the domain root - not used: it would also cover the system containers and add noise outside the managed OU. Entries per object class (users, groups, OUs) - not used for now: start broad, measure the volume, then narrow if needed.
+
+**Consequences:** 5137 (created), 5136 (attribute changed), 5141 (deleted) and 5138 (undeleted) are logged for objects under `OU=PAKNAOO`, proven by the same test before and after the change ([Phase 18 validation](../evidence/phase-18-audit-hardening/validation.md), checks 13–16). The events arrive a few seconds late (LL-108). Daily volume not yet measured (Phase 19).
+
+## D-087 - File Share auditing on FS01 only
+
+**Context:** INC005 could not establish who changed the share permission because File Share auditing was off: no 5143 (LL-089). The inventory confirmed that no server audited File Share.
+
+**Decision:** a dedicated GPO, `GPO-SRV-FS01-Audit-FileShare`, linked to `OU=Servers` with security filtering — `FS01$` GpoApply, Authenticated Users GpoRead only — sets one Advanced Audit subcategory: File Share, Success and Failure (5140, 5142, 5143, 5144). User settings disabled. The GroupPolicy module has no cmdlet for Advanced Audit, so the policy is written as `audit.csv` in SYSVOL, with the Advanced Audit client-side extension registered on the GPO and the versions raised in AD and `GPT.INI` together.
+
+**Alternatives considered:** adding File Share to GPO-Audit-Policy, domain-wide - rejected: every SYSVOL and NETLOGON access on DC01 would log 5140. Detailed File Share (5145) - rejected: one event per access check on a file, too noisy for what it adds here.
+
+**Consequences:** on FS01 the Advanced Audit settings of the two GPOs merge: 17 + 1 = 18 subcategories; BK01, in the same OU but outside the filter, keeps 17 (LL-109). A share change now records who changed it and the old and new permissions ([Phase 18 validation](../evidence/phase-18-audit-hardening/validation.md), checks 23–26). Closes the audit gap of INC005.
+
+## D-088 - Deny local and RDP logon for svc-backup
+
+**Context:** open risk of D-080: `svc-backup` is an ordinary domain account. Through Domain Users in the local Users group it held `SeInteractiveLogonRight` on FS01 and BK01. Its logon history showed what the backup actually uses: batch logon (type 4) on FS01 and network logon (type 3) on BK01.
+
+**Decision:** a new GPO, `GPO-CMP-SvcBackup-Deny-Logon`, linked at the domain root, sets `SeDenyInteractiveLogonRight` and `SeDenyRemoteInteractiveLogonRight` for the account's SID. No other GPO sets a Deny logon right, so there is no conflict. Batch and network logon rights are deliberately not touched.
+
+**Alternatives considered:** denying *Access this computer from the network* or *Log on as a batch job* - rejected: either would stop the backup. Linking only to the server OUs - not used: the account has no reason to log on interactively anywhere.
+
+**Consequences:** a local or RDP logon as `svc-backup` fails with 1385 (`0xC000015B`) on every domain machine; in the test, with the correct password, `badPwdCount` stayed 0. The 21:00 backup ran as before, with the batch logon on FS01 and network logons on BK01 ([Phase 18 validation](../evidence/phase-18-audit-hardening/validation.md), checks 27–32). Closes the open risk of D-080.
+
+## D-089 - BK01 as a Tier 0 asset
+
+**Context:** since D-082 BK01 holds DC01's System State, so it is Tier 0. It was in `OU=Servers` with FS01, its owner was the systems administrator `adm-sophie.clarke`, and its LAPS password was encrypted for `GG_IT_SYSADMINS`. The role is not in BK01's local Administrators, so the LAPS password was its only route to BK01.
+
+**Decision:**
+
+- a new group, `GG_T0_ADMINS`, in `OU=Security,OU=Groups,OU=PAKNAOO`, **kept empty**: an account is added only for the duration of a password read;
+- a new OU, `OU=Tier0Servers,OU=Computers,OU=PAKNAOO`, protected, with `OWNER RIGHTS` ReadControl on computer objects (as D-070), the LAPS computer self permission and LAPS read permission for `GG_T0_ADMINS` only; no delegation to the `GG_IT_*` roles;
+- a new GPO, `GPO-T0-LAPS`, with the settings of GPO-SRV-LAPS (backup to AD, 30 days, 20 characters, complexity 4, encryption, history 6) and `ADPasswordEncryptionPrincipal` = `GG_T0_ADMINS`;
+- links on the new OU: GPO-SRV-WinRM-Restriction, GPO-CMP-Inactivity-Lock, GPO-T0-LAPS;
+- BK01 moved to the new OU, owner set to Domain Admins, `Reset-LapsPassword` on BK01.
+
+**Alternatives considered:** Domain Admins as the decryptor - rejected: its only member is the built-in Administrator, the account used for daily work, so every Domain Admin session could read the Tier 0 password silently; today a Domain Admin gets *Unauthorized*. A group with one dedicated account - not used: it adds a standing privileged account, while an empty group makes every read visible as 4728/4729. Security filtering inside `OU=Servers` - not used: a separate OU also removes the delegation and LAPS read rights that `GG_IT_SYSADMINS` has on `OU=Servers`.
+
+**Consequences:**
+
+- Break-glass read: add an account to `GG_T0_ADMINS`, `klist purge`, read, remove the account, `Reset-LapsPassword` on BK01.
+- **Known limitation (LL-110):** after one read as a member, WKS-001 kept decrypting BK01's password after removal from the group, after a ticket refresh, after a password reset and after a reboot; the same account on DC01 got *Unauthorized*. Later reads from WKS-001 need no membership and leave no 4728/4729. Not a privilege escalation — the Administrator can add itself to the group anyway — but it weakens the audit tripwire for that station. In production the break-glass read would be done from a dedicated Tier 0 administration workstation.
+- Account Operators keeps its default `CreateChild`/`DeleteChild` on the new OU; the group is empty and must stay empty.
+- Validated in the [Phase 18 validation](../evidence/phase-18-audit-hardening/validation.md), checks 33–44.
+
+## D-090 - Enable the AD Recycle Bin
+
+**Context:** for a deleted OU or account, the only recovery path was a System State restore in DSRM, which rolls the whole directory back (Phase 17, recovery objectives). Forest functional level Windows2025Forest; `tombstoneLifetime` 180.
+
+**Decision:** enable the Recycle Bin Feature.
+
+**Alternatives considered:** keep relying on the System State restore - rejected: slow, all or nothing on a single DC, and up to a week of changes lost at the current schedule (D-084).
+
+**Consequences:** irreversible. It protects only objects deleted after it was enabled. Deleted objects keep their attributes, including group membership, for 180 days (`msDS-deletedObjectLifetime` not set, so it follows `tombstoneLifetime`). A restore with group membership was tested, and restores are audited as 5138 (D-086; [Phase 18 validation](../evidence/phase-18-audit-hardening/validation.md), checks 18–22).
+
+## D-091 - Log both SMB rules to BK01 on FW01
+
+**Context:** the Phase 17 rule `H_DC01` → `H_BK01` 445 logged its passes; the older `H_FS01` → `H_BK01` 445 rule did not.
+
+**Decision:** logging enabled on the FS01 rule as well (Firewall → Rules → SERVERS).
+
+**Alternatives considered:** logging off on both - rejected: backup traffic is low volume, and the log is useful for repositories 2 and 3.
+
+**Consequences:** every new SMB connection to BK01 from FS01 or DC01 appears in Live View with its rule label ([Phase 18 validation](../evidence/phase-18-audit-hardening/validation.md), checks 45–46).
+
+## D-092 - Disable sleep on WKS-001
+
+**Context:** WKS-001 (Balanced plan) went to sleep after 15 minutes idle on AC. A sleeping guest can be suspended by VMware, and the Shared Folder is disabled on suspend (LL-098). Long waits for scheduled jobs are part of this lab (LL-112).
+
+**Decision:** `powercfg /change standby-timeout-ac 0` on WKS-001. Screen off after 5 minutes and the 15-minute machine inactivity lock of GPO-CMP-Inactivity-Lock stay.
+
+**Alternatives considered:** a power GPO for workstations - not used: only the management station needs this.
+
+**Consequences:** a local setting on WKS-001 only, reversible ([Phase 18 validation](../evidence/phase-18-audit-hardening/validation.md), check 52).
+
+## D-070 update (2026-12-12) - Creator entries on the existing computer objects
+
+**Finding:** every non-inherited entry on BK01 and WKS-002 was listed with GUIDs resolved to names. Both carry only the 12 entries of the default security descriptor of a computer object; there is no entry for the accounts that joined them (`adm-sophie.clarke`, `adm-ewan.campbell`) and no unknown SID.
+
+**Validation:** [Phase 18 validation](../evidence/phase-18-audit-hardening/validation.md), checks 10–11.
+
+**Limitation:** those accounts' entries had already been removed with `dsacls /R`, on WKS-002 in Phase 15 and on BK01 in Phase 16 (D-070 update of 2026-12-06), and `/R` removes every entry of the account, including any granted at creation. The check therefore does not show whether a delegated join adds creator entries to a new computer object; the build session's hypothesis that they come only with the machine account quota is not tested. The prediction of 2026-12-06, that future computer objects will carry them, is neither confirmed nor refuted.
+
+**Decision:** no clean-up is needed on the existing computer objects. The remaining exposure on them is ownership, already limited by `OWNER RIGHTS` (D-070); BK01's owner is now Domain Admins (D-089). The next computer object created by a delegated role is to be checked for creator entries.

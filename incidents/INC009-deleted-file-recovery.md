@@ -77,4 +77,4 @@ The folder was restored to its original location with its ACLs. Result: *Complet
 
 - **One backup copy only:** each backup to the network share replaces the previous one (D-081). A deletion not noticed before the next 21:00 backup can then be recovered only from Shadow Copies, which sit on the same disk as the data.
 - **RPO and RTO:** the backup runs only if the lab is running at 21:00; the note on RPO and RTO for FS01 is part of Phase 17.
-- **`svc-backup`:** the restore used the backup account's credential. The account can still log on interactively; its logon hardening is part of Phase 18 (D-080).
+- **`svc-backup`:** the restore used the backup account's credential. The account can still log on interactively; its logon hardening is part of Phase 18 (D-080). **Resolved in Phase 18 (2026-12-12):** local and RDP logon denied on every domain machine; the backup still runs (D-088).

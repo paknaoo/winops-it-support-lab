@@ -46,7 +46,7 @@ MGMT is the OPNsense LAN interface, so the default anti-lockout rule protects we
 
 ### Firewall policy
 
-Explicit rules per interface, built on aliases (D-049) and introduced in Phase 13 by the cutover procedure of D-056. Rules are evaluated top-down, first match wins. Each interface ends with a logged block rule (D-050); pass rules are not logged, except DHCP on USERS and, for now, DC01 → BK01 (Phase 17 evidence, to be aligned).
+Explicit rules per interface, built on aliases (D-049) and introduced in Phase 13 by the cutover procedure of D-056. Rules are evaluated top-down, first match wins. Each interface ends with a logged block rule (D-050); pass rules are not logged, except DHCP on USERS and the two SMB rules to BK01 (D-091).
 
 | Alias | Type | Content |
 |---|---|---|
@@ -85,7 +85,7 @@ Explicit rules per interface, built on aliases (D-049) and introduced in Phase 1
 | 3 | Pass | UDP | `H_DC01` | not `N_LAB` | 123 | NTP for the PDC (D-014, D-053) |
 | 4 | Pass | TCP | SERVERS net | not `N_LAB` | `P_WEB` | Windows Update, Defender |
 | 5 | Pass | ICMP | SERVERS net | `N_LAB` | — | Diagnostics inside the lab |
-| 6 | Pass | TCP | `H_FS01` | `H_BK01` | 445 | Backup data and the status marker (D-074) |
+| 6 | Pass, logged | TCP | `H_FS01` | `H_BK01` | 445 | Backup data and the status marker (D-074); logged since Phase 18 (D-091) |
 | 7 | Pass, logged | TCP | `H_DC01` | `H_BK01` | 445 | DC01 System State, GPO and DHCP copies (D-082) |
 | 8 | Block, logged | any | any | any | any | `BLOCK: SERVERS default deny` |
 
@@ -128,7 +128,7 @@ The e1000e adapter was chosen because Windows Setup includes its driver; vmxnet3
 
 IPv6 remains enabled in Windows on DC01, as Microsoft does not support disabling it on domain controllers. The lab is IPv4-only at the network level (D-004).
 
-**Recovery:** DC01 is not restored from VMware snapshots. A snapshot restore rolls the AD database back in time: every change since the snapshot is lost, including computer account password changes, which breaks the secure channel of domain members; with more than one DC it also causes USN rollback. The temporary snapshot allowed by D-016 was deleted before the first domain join in Phase 09. Since Phase 17 DC01 has a System State backup on BK01 (D-082, D-084). With a single DC, a restore in Directory Services Restore Mode rolls the whole directory back to the backup; it has not been tested, because DC01 is not restored in this lab. The AD Recycle Bin is disabled (Phase 18 decision).
+**Recovery:** DC01 is not restored from VMware snapshots. A snapshot restore rolls the AD database back in time: every change since the snapshot is lost, including computer account password changes, which breaks the secure channel of domain members; with more than one DC it also causes USN rollback. The temporary snapshot allowed by D-016 was deleted before the first domain join in Phase 09. Since Phase 17 DC01 has a System State backup on BK01 (D-082, D-084). With a single DC, a restore in Directory Services Restore Mode rolls the whole directory back to the backup; it has not been tested, because DC01 is not restored in this lab. A deleted AD object is restored from the AD Recycle Bin instead, enabled in Phase 18 (D-090).
 
 ## FS01 — file server
 
@@ -144,7 +144,7 @@ IPv6 remains enabled in Windows on DC01, as Microsoft does not support disabling
 | Management | Remote management only from WKS-001 (D-035); remote desktop disabled; NetBIOS over TCP/IP disabled on the adapter (D-066) |
 | Local administrator | Built-in Administrator, password managed by Windows LAPS; decryptable by `GG_IT_SYSADMINS` (D-063) |
 | Time | From DC01 through the domain hierarchy; VMware time synchronisation disabled |
-| GPOs | GPO-SRV-WinRM-Restriction, GPO-SRV-LAPS, GPO-CMP-Inactivity-Lock, Default Domain Policy, GPO-Audit-Policy |
+| GPOs | GPO-SRV-WinRM-Restriction, GPO-SRV-LAPS, GPO-CMP-Inactivity-Lock, GPO-SRV-FS01-Audit-FileShare, Default Domain Policy, GPO-Audit-Policy, GPO-CMP-SvcBackup-Deny-Logon |
 
 ### File shares
 
@@ -197,6 +197,7 @@ Backup (Phase 16): Shadow Copies on `D:` (D-078), Windows Server Backup of `D:` 
 | Firewall | GPO-WKS-Firewall, configured only in Advanced Security (D-039): all profiles on, inbound Block, drop logging, ICMP from 10.20.0.0/16 (D-036); inbound TCP 135 and TCP/UDP 7680 blocked (D-067) |
 | Scripts | Execution policy RemoteSigned by GPO (D-065) |
 | NetBIOS | Disabled through DHCP (D-066) |
+| Power | Sleep on AC disabled locally (D-092); screen off after 5 minutes; the 15-minute machine inactivity lock of D-064 applies |
 
 ## WKS-002 — staff workstation
 
@@ -215,7 +216,7 @@ Backup (Phase 16): Shadow Copies on `D:` (D-078), Windows Server Backup of `D:` 
 
 | Property | Value |
 |---|---|
-| Hostname | `BK01.ad.paknaoo.test`, in `OU=Servers`; joined with `Add-Computer -OUPath` by `adm-sophie.clarke`, who is the object's owner (D-041 update) |
+| Hostname | `BK01.ad.paknaoo.test`, in `OU=Tier0Servers` since Phase 18 (D-089); joined into `OU=Servers` with `Add-Computer -OUPath` by `adm-sophie.clarke` (D-041 update); owner Domain Admins since Phase 18 |
 | OS | Windows Server 2025, Server Core |
 | Resources | 2 GB RAM (about 12 GB during installation, LL-092), 2 vCPU; NVMe disks: 60 GB system, 80 GB backup |
 | Backup volume | `E:`, GPT, NTFS, label *Backup* |
@@ -223,9 +224,9 @@ Backup (Phase 16): Shadow Copies on `D:` (D-078), Windows Server Backup of `D:` 
 | Network | e1000e on `winops-backup`, static MAC 00:50:56:2B:C7:62 (D-069) |
 | IPv4 | 10.20.30.10/24, static |
 | Management | WinRM only from WKS-001 (USERS rule 7, GPO-SRV-WinRM-Restriction); NetBIOS over TCP/IP disabled on the adapter (D-066) |
-| Local administrator | Built-in Administrator, password managed by Windows LAPS; decryptable by `GG_IT_SYSADMINS` (D-063) |
+| Local administrator | Built-in Administrator, password managed by Windows LAPS (`GPO-T0-LAPS`); decryptable only by `GG_T0_ADMINS`, kept empty (D-089) |
 | Time | From DC01 through the domain hierarchy; set by hand before the join (D-075); VMware time synchronisation disabled in the `.vmx` |
-| GPOs | GPO-SRV-WinRM-Restriction, GPO-SRV-LAPS, GPO-CMP-Inactivity-Lock, Default Domain Policy, GPO-Audit-Policy |
+| GPOs | GPO-SRV-WinRM-Restriction, GPO-CMP-Inactivity-Lock, GPO-T0-LAPS, Default Domain Policy, GPO-Audit-Policy, GPO-CMP-SvcBackup-Deny-Logon |
 
 | Share | Path | Share permissions | NTFS | Encryption |
 |---|---|---|---|---|
@@ -235,7 +236,7 @@ Backup (Phase 16): Shadow Copies on `D:` (D-078), Windows Server Backup of `D:` 
 
 `Backup$` and `Status$` are built and checked by [`scripts/16-New-BackupInfrastructure.ps1`](../scripts/16-New-BackupInfrastructure.ps1), together with the FS01 side of the backup. `DCBackup$` was created by hand in Phase 17 and is not yet in a script.
 
-**Tier 0:** `DCBackup$` holds DC01's System State, including the AD database. Anyone with administrative rights on BK01 can read it: Domain Admins and, through `GPO-SRV-LAPS`, `GG_IT_SYSADMINS` (D-082). Mitigation in Phase 18.
+**Tier 0:** `DCBackup$` holds DC01's System State, including the AD database (D-082), so BK01 is administered as Tier 0 (D-089): it sits in its own OU with no delegation to the `GG_IT_*` roles, its local administrators are the built-in Administrator and Domain Admins, and its LAPS password can be decrypted only by `GG_T0_ADMINS`, which is kept empty. Break-glass read: add an account to `GG_T0_ADMINS`, `klist purge`, read, remove the account, `Reset-LapsPassword` on BK01. Known limitation: a station that has decrypted once kept decrypting without the membership (LL-110).
 
 ## Backup
 
@@ -266,6 +267,7 @@ The lab has no business targets, so this records what it **achieves**, marked as
 | FS01 files | Windows Server Backup to BK01 (21:00, catch-up at start, D-083) | Last 21:00 run, or the start of the next session if 21:00 was missed | Single folder: minutes; the recovery operation itself about 1 s (INC009) | Measured |
 | Whole FS01 | Rebuild (installation, join, scripts 12 and 16) and restore of `D:` | As above | Not measured | Estimate only |
 | AD (DC01) | System State, every 7 days (D-084) | Up to 7 days plus the time to the next session | Restore in DSRM | **Untested** — DC01 is not restored in this lab |
+| Deleted AD objects | AD Recycle Bin (D-090), objects deleted since 2026-12-12 | The moment of deletion; kept 180 days | Minutes, `Restore-ADObject`, with group membership | Restore tested (Phase 18) |
 | GPOs | `Backup-GPO`, daily, 7 versions | Up to one lab day | Minutes per GPO | Restore tested (`Import-GPO`) |
 | DHCP | Export daily, 7 versions; built-in database backup every 60 minutes on DC01 | One lab day (60 minutes locally) | `Import-DhcpServer` | Import untested |
 | FW01 | Encrypted export, by hand after changes | Last export | About 1 minute from the click; 22 s without traffic (restore on a running FW01) | Measured; a full rebuild after losing the VM is not measured |
@@ -276,9 +278,9 @@ Limitations:
 2. The off-host copies keep **one version** for Windows Server Backup and System State on a network share (D-081, confirmed for DC01 on 2026-12-10). History exists only for Shadow Copies, GPOs (7) and DHCP (7).
 3. One physical host and one SSD: no 3-2-1 — two copies, one medium, nothing off-site.
 4. No immutable copy: `DC01$` and `svc-backup` have Modify on their shares and can delete their own backups. Malware running as SYSTEM on DC01 could delete the DC01 backups.
-5. BK01 holds Tier 0 data (D-082).
+5. BK01 holds Tier 0 data (D-082); it is separated as a Tier 0 asset (D-089), with the limitation of LL-110.
 6. One DC: in production a second DC is the first line of AD resilience; backups are for forest recovery, corruption or a bad change that has replicated.
-7. The AD Recycle Bin is **disabled** (checked 2026-12-10). A deleted AD object can come back only from System State, which rolls the whole directory back to the backup. OUs under `OU=PAKNAOO` are protected from accidental deletion; the built-in `OU=Domain Controllers` is not; user objects are not protected by default.
+7. The AD Recycle Bin is enabled since 2026-12-12 (D-090) and protects only objects deleted after that, for 180 days; anything older, or a corruption of the directory, needs System State. All OUs, including `OU=Domain Controllers` (D-085), are protected from accidental deletion; user objects are not protected by default.
 
 ## Evidence flow
 
@@ -327,7 +329,8 @@ ad.paknaoo.test
     ├── Admin Accounts       adm- accounts (D-019)
     ├── Computers
     │   ├── Workstations     default for new computers (D-018)
-    │   └── Servers
+    │   ├── Servers
+    │   └── Tier0Servers     BK01 (D-089)
     ├── Groups
     │   ├── Security
     │   └── Distribution
@@ -335,7 +338,7 @@ ad.paknaoo.test
     └── Disabled Objects     leavers
 ```
 
-All 17 OUs are protected from accidental deletion (D-017); the built-in `OU=Domain Controllers` is not (checked 2026-12-10). The AD Recycle Bin is disabled (Phase 18 decision). The structure is created by [`scripts/07-New-ADStructure.ps1`](../scripts/07-New-ADStructure.ps1) (D-020).
+All 18 OUs are protected from accidental deletion (D-017, D-089), and so is the built-in `OU=Domain Controllers` since Phase 18 (D-085). The AD Recycle Bin is enabled (D-090). Changes to objects under `OU=PAKNAOO` are audited (D-086). The structure is created by [`scripts/07-New-ADStructure.ps1`](../scripts/07-New-ADStructure.ps1) (D-020).
 
 ### Naming conventions
 
@@ -357,6 +360,7 @@ Access follows AGDLP: **A**ccounts → **G**lobal groups → **D**omain **L**oca
 | `GG_MANAGEMENT`, `GG_FINANCE`, `GG_SALES`, `GG_OPERATIONS`, `GG_HR`, `GG_IT` | Global, security | Users of each department |
 | `GG_IT_HELPDESK` | Global, security | Help desk role: `adm-ewan.campbell`, `adm-nadia.kowalski`, `GG_IT_SYSADMINS` (D-059) |
 | `GG_IT_SYSADMINS` | Global, security | Systems administration role: `adm-sophie.clarke`, `adm-jamie.robertson` (D-059) |
+| `GG_T0_ADMINS` | Global, security | **Kept empty**; LAPS decryptor for BK01; an account is added only for the duration of a break-glass read (D-089) |
 | `DG_ALL_STAFF` | Universal, distribution | All 25 current staff |
 | `DL_FS_Company_RW` | Domain local, security | All six department `GG_*` groups |
 | `DL_FS_<department>_RW` (×6) | Domain local, security | `GG_<DEPARTMENT>` |
@@ -383,9 +387,10 @@ Rights are granted to the role groups by [`scripts/14-Set-ADDelegation.ps1`](../
 | Help desk | `OU=Workstations` | Read and reset the Windows LAPS password; decryptor in `GPO-WKS-LAPS` (D-063) |
 | Systems administration (`GG_IT_SYSADMINS`) | Everything the help desk has, by nesting | — |
 | Systems administration | `OU=Servers` | Computer accounts as above; read and reset the Windows LAPS password; decryptor in `GPO-SRV-LAPS` |
-| `OWNER RIGHTS` | Computer objects in `OU=Workstations` and `OU=Servers` | Read Control only, so the creator of a computer object cannot change its permissions (D-070; confirmed on `OU=Servers` with BK01, D-070 update). Explicit entries granted to the creator remain (Phase 18) |
+| Tier 0 (`GG_T0_ADMINS`, kept empty) | `OU=Tier0Servers` | Read the Windows LAPS password; decryptor in `GPO-T0-LAPS`; no other delegation on the OU (D-089) |
+| `OWNER RIGHTS` | Computer objects in `OU=Workstations`, `OU=Servers` and `OU=Tier0Servers` | Read Control only, so the creator of a computer object cannot change its permissions (D-070; confirmed on `OU=Servers` with BK01, D-070 update). The existing objects carry no creator entries; whether a delegated join adds them to a new object is open (D-070 update, Phase 18) |
 
-Not delegated: `OU=Admin Accounts`, the built-in Administrator, the `GG_IT_*` and `DL_FS_*` groups, and any other user attribute. Every delegated action is recorded on DC01 under the `adm-` account (events 4724, 4728/4729, 4741/4743, 4767).
+Not delegated: `OU=Admin Accounts`, the built-in Administrator, the `GG_IT_*` and `DL_FS_*` groups, and any other user attribute. Every delegated action is recorded on DC01 under the `adm-` account (events 4724, 4728/4729, 4741/4743, 4767); since Phase 18 changes to objects under `OU=PAKNAOO` are also recorded as 5136, 5137, 5141 and 5138 (D-086).
 
 ### Account lifecycle
 
@@ -402,11 +407,14 @@ GPOs are created and linked with PowerShell; settings the GroupPolicy module can
 | GPO | Linked to | Purpose |
 |---|---|---|
 | Default Domain Policy | Domain root | Password and lockout policy (D-032) |
-| GPO-Audit-Policy | Domain root | Advanced audit, process command lines, Script Block Logging, 256 MB Security log (D-033) |
+| GPO-Audit-Policy | Domain root | Advanced audit (17 subcategories), process command lines, Script Block Logging, 256 MB Security log (D-033) |
+| GPO-CMP-SvcBackup-Deny-Logon | Domain root | Deny local and RDP logon for `svc-backup`; batch and network logon untouched (D-088) |
 | Default Domain Controllers Policy | Domain Controllers | Unchanged |
-| GPO-SRV-WinRM-Restriction | Servers (FS01, BK01), Domain Controllers | WinRM (TCP 5985/5986) blocked from every address except WKS-001 (D-035) |
+| GPO-SRV-WinRM-Restriction | Servers (FS01), Tier0Servers (BK01), Domain Controllers | WinRM (TCP 5985/5986) blocked from every address except WKS-001 (D-035) |
 | GPO-SRV-LAPS | Servers | Windows LAPS for the built-in Administrator; backup to AD, encrypted, decryptor `GG_IT_SYSADMINS` (D-063) |
-| GPO-CMP-Inactivity-Lock | Workstations, Servers, Domain Controllers | Machine inactivity limit 900 s for every account (D-064) |
+| GPO-SRV-FS01-Audit-FileShare | Servers, applied to FS01 only (security filtering) | Advanced Audit *File Share*, Success and Failure (D-087) |
+| GPO-T0-LAPS | Tier0Servers | Windows LAPS as GPO-SRV-LAPS, decryptor `GG_T0_ADMINS` (D-089) |
+| GPO-CMP-Inactivity-Lock | Workstations, Servers, Tier0Servers, Domain Controllers | Machine inactivity limit 900 s for every account (D-064) |
 | GPO-WKS-Security-Baseline | Workstations | Ten hardening settings and Windows Update (D-034); execution policy RemoteSigned (D-065); Delivery Optimization HTTP-only (D-067) |
 | GPO-WKS-Firewall | Workstations | Firewall profiles, drop logging, lab ICMP — Advanced Security only (D-036, D-039); inbound Block for TCP 135 and TCP/UDP 7680 (D-067) |
 | GPO-WKS-LAPS | Workstations | Windows LAPS for `wksadmin`; backup to AD, encrypted, decryptor `GG_IT_HELPDESK` (D-063) |
@@ -424,14 +432,14 @@ GPOs are created and linked with PowerShell; settings the GroupPolicy module can
 
 ### Windows LAPS
 
-| Setting | Workstations | Servers |
-|---|---|---|
-| Managed account | `wksadmin` | Built-in Administrator |
-| Backup | Active Directory, encrypted | Active Directory, encrypted |
-| Decryptor | `GG_IT_HELPDESK` (SID) | `GG_IT_SYSADMINS` (SID) |
-| Length / complexity | 20 / upper, lower, digits, specials | same |
-| Age / encrypted history | 30 days / 6 | same |
-| After use | Windows default: reset and log off after 24 hours | same |
+| Setting | Workstations | Servers | Tier 0 servers (BK01) |
+|---|---|---|---|
+| Managed account | `wksadmin` | Built-in Administrator | Built-in Administrator |
+| Backup | Active Directory, encrypted | Active Directory, encrypted | Active Directory, encrypted |
+| Decryptor | `GG_IT_HELPDESK` (SID) | `GG_IT_SYSADMINS` (SID) | `GG_T0_ADMINS` (SID), kept empty (D-089) |
+| Length / complexity | 20 / upper, lower, digits, specials | same | same |
+| Age / encrypted history | 30 days / 6 | same | same |
+| After use | Windows default: reset and log off after 24 hours | same | same; reset by hand after a break-glass read |
 
 Domain controllers have no LAPS policy, so the DSRM password is not managed. Passwords are never displayed in evidence: validation uses metadata only, without `-AsPlainText`.
 
@@ -441,6 +449,16 @@ Domain controllers have no LAPS policy, so the DSRM password is not managed. Pas
 |---|---|---|
 | Host firewall on servers and DC | GPO-SRV-WinRM-Restriction: Block 5985/5986 except from 10.20.10.100 | In place (Phase 10) |
 | Network | OPNsense: WinRM and ADWS (`P_ADMIN`) to SERVERS only from `H_WKS001` (D-051) | In place (Phase 13) |
+
+### Audit coverage
+
+| What | Where | Events | Since |
+|---|---|---|---|
+| Advanced audit, 17 subcategories: logon, account management, Kerberos, process creation with command line, policy changes, Directory Service Changes | All domain machines (GPO-Audit-Policy) | 4624/4625, account and group management (for example 4720, 4724, 4728, 4740), 4768/4769/4771, 4688 and others | Phase 10 (D-033) |
+| Changes to directory objects | Objects under `OU=PAKNAOO` (SACL, D-086) | 5136, 5137, 5141, 5138 | Phase 18 |
+| Share added, changed, deleted, accessed | FS01 only (D-087) | 5142, 5143, 5144, 5140 | Phase 18 |
+
+Not audited: *Detailed File Share* (5145) and file system object access; directory objects outside `OU=PAKNAOO`, apart from the default audit entries. The Security log is 256 MB and circular on DC01, FS01 and BK01; on 2026-12-12 none had wrapped since the server was built. Directory change events arrive a few seconds after the matching account management events (LL-108).
 
 ## DNS
 
@@ -476,7 +494,7 @@ USERS address plan: .1–.99 static and reservations, .100–.199 DHCP, .254 gat
 | Account | OU | Used for | Groups | Notes |
 |---|---|---|---|---|
 | `svc-dhcp-dns` | Service Accounts | DHCP dynamic DNS updates (D-023) | None | Password never expires, cannot be changed by the user; rotated manually together with the DHCP credential |
-| `svc-backup` | Service Accounts | Windows Server Backup of FS01 to `\\BK01\Backup$`; the backup task runs as this account (D-080) | No domain groups; local Backup Operators on FS01 only | Password never expires, cannot be changed by the user, held only in the password manager. Can read all FS01 data; can still log on interactively (Phase 18) |
+| `svc-backup` | Service Accounts | Windows Server Backup of FS01 to `\\BK01\Backup$`; the backup task runs as this account (D-080) | No domain groups; local Backup Operators on FS01 only | Password never expires, cannot be changed by the user, held only in the password manager. Can read all FS01 data; local and RDP logon denied on every domain machine — the backup uses batch logon on FS01 and network logon on BK01 (D-088) |
 
 ## Time
 
@@ -521,14 +539,15 @@ The Live View *contains* filter matches part of a value: port `137` also matches
 - No Remote Assistance and no inbound RPC management on workstations (D-067). The TCP 135 block is proven workstation to workstation; TCP/UDP 7680 only by policy state, because nothing listens on it.
 - SMB on FS01 is not limited by source at host level; the limit is the OPNsense USERS rule (Phase 12, Phase 13).
 - A user in two department groups gets only one `T:` (D-047 update).
-- Changes to share permissions are not audited: the `File Share` audit subcategory is off (INC005, Phase 18).
 - With fast logon optimisation, group changes reach the local token and drive mappings one logon late; an open SMB session keeps its access until it is closed (D-072, D-073).
 - Windows Server Backup keeps one copy on BK01, for FS01 and for DC01; version history for FS01 depends on Shadow Copies on the same disk as the data (D-081). Whether an interrupted backup destroys the previous copy is not tested.
 - Backups run only while the lab is running; FS01's system volume is not backed up. See [Recovery objectives](#recovery-objectives).
-- BK01 holds the only off-host copies and is not backed up itself. It holds the AD database, so it is a Tier 0 asset, administered today by Domain Admins and `GG_IT_SYSADMINS` (D-082, Phase 18).
+- BK01 holds the only off-host copies and is not backed up itself. It holds the AD database and is separated as a Tier 0 asset (D-082, D-089).
+- A station that has decrypted BK01's LAPS password once kept decrypting it after leaving `GG_T0_ADMINS`, even after a reboot, so reads from WKS-001 no longer leave 4728/4729 (LL-110). In production the break-glass read would be done from a dedicated Tier 0 administration workstation.
+- Account Operators keeps its default rights to create and delete users, groups and computers on `OU=Servers` and, as reported, on `OU=Tier0Servers`; the group is empty and must stay empty (D-089).
 - No immutable backup copy: `DC01$` and `svc-backup` can delete their own backups.
-- The AD Recycle Bin is disabled and `OU=Domain Controllers` is not protected from accidental deletion (Phase 18).
-- `svc-backup` can read all FS01 data and can still log on interactively to workstations and servers; logon hardening in Phase 18 (D-080).
-- Explicit entries granted to the creator of a computer object remain on new computer objects; `OWNER RIGHTS` does not remove them (D-070 update, Phase 18).
+- `svc-backup` can read all FS01 data; it cannot log on locally or by RDP (D-088), but its password still allows batch and network logon.
+- Whether a computer object created by a delegated role carries explicit entries for its creator is open; `OWNER RIGHTS` does not remove such entries (D-070 updates of 2026-12-06 and 2026-12-12).
+- The daily volume of directory change events (D-086) is not yet measured.
 - `Start-WBBackup` with the saved policy fails from a remote session; cause not proven (LL-102).
 - Scheduled task triggers across the change to BST are not tested (D-078).

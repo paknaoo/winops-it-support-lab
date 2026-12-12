@@ -844,7 +844,7 @@ Once the Domain profile was configured in Advanced Security, the GPO report show
 
 **What happened:** In INC005 the share permission had been changed, but FS01's Security log had no event 5143: the `File Share` audit subcategory is not enabled. The question "who changed it?" had no answer.
 
-**Takeaway:** Decide in advance which changes must be attributable, and check that the audit policy records them before an incident needs it. The decision on file share auditing is part of Phase 18.
+**Takeaway:** Decide in advance which changes must be attributable, and check that the audit policy records them before an incident needs it. The decision on file share auditing is part of Phase 18. **Resolved in Phase 18 (2026-12-12):** File Share auditing on FS01 records 5143 with the author and the old and new permissions (D-087).
 
 ## LL-090 — CREATOR OWNER leaves an explicit entry that /inheritance:r and /grant:r do not remove
 
@@ -1014,3 +1014,45 @@ Once the Domain profile was configured in Advanced Security, the GPO report show
 **Change:** `Start-DC01Backup.ps1` version 2026-12-10.2; trigger reset to local time without an offset.
 
 **Takeaway:** Check the output of a remote or scheduled script against a known-good run, not only its exit code.
+
+## LL-108 — Directory Service Changes events arrive a few seconds late
+
+**Phase:** 18 · **Date:** 2026-12-12
+
+**What happened:** The 5136, 5137, 5141 and 5138 events of an operation were written 3–5 seconds after the matching Account Management events (4727, 4728, 4730). In one test all the 51xx events of a sequence several seconds long carried the same timestamp. A query run straight after the operation found none, which first looked like a failed SACL.
+
+**Takeaway:** Wait at least 10 seconds and query again before concluding that a directory change event is missing. The mechanism was not investigated.
+
+## LL-109 — Advanced Audit settings from several GPOs merge per subcategory
+
+**Phase:** 18 · **Date:** 2026-12-12
+
+**What happened:** A second GPO with only File Share added that subcategory on FS01 and kept the 17 from GPO-Audit-Policy: 18 in total. Security filtering kept BK01, in the same OU, at 17.
+
+**Takeaway:** A dedicated Advanced Audit GPO for one server adds to the domain-wide audit policy instead of replacing it; check the result with `auditpol` on the target and on a machine outside the filter.
+
+## LL-110 — Removing an account from the LAPS decryptor group did not stop decryption on a station that had already decrypted
+
+**Phase:** 18 · **Date:** 2026-12-12
+
+**What happened:** On WKS-001, after one successful read as a member of `GG_T0_ADMINS`, `Get-LapsADPassword` kept returning `Success` after removal from the group (4729 logged), after `klist purge` with a new TGT, in a new process, after `Reset-LapsPassword` on BK01 and after a WKS-001 reboot. The same account on DC01, which had never decrypted the password, got `Unauthorized`. Hypothesis, not verified: the client keeps a key it received from the DC and reuses it.
+
+**Takeaway:** Group membership controls who can decrypt for the first time on a station, not whether a station that has already decrypted can do so again. Do break-glass reads from a station reserved for them. Open: whether and when this expires (Phase 19).
+
+## LL-111 — Map event fields by index before parsing them by content
+
+**Phase:** 18 · **Date:** 2026-12-12
+
+**What happened:** Picking the SDDL values out of 5143 with the pattern `^(O:|D:)` also matched the path `D:\AuditTest`, which shifted the old and new values. Listing the properties by index first gave the correct map: 5143 [1] subject, [5] share, [6] path, [13] old SDDL, [14] new SDDL.
+
+**Takeaway:** List an event's properties with their indexes once, then read the fields by index.
+
+## LL-112 — The Windows 11 Balanced plan put WKS-001 to sleep after 15 minutes on AC
+
+**Phase:** 18 · **Date:** 2026-12-12
+
+**What happened:** Found while waiting for the 21:00 backup: the standby timeout on AC was 900 s. A sleeping guest can be suspended by VMware, which disables the Shared Folder (LL-098).
+
+**Change:** sleep disabled on WKS-001 (D-092).
+
+**Takeaway:** Check the power plan of a management station that waits for scheduled jobs. Whether earlier Shared Folder losses were caused by this was not established.
