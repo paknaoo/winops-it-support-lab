@@ -249,7 +249,7 @@ From this phase all work runs from WKS-001, with DC01 managed over WinRM.
 
 ## Phase 18 — Audit verification and hardening
 
-**Date(s):** 2026-12-12 · **Commit:** _to be added_ · **Evidence:** [phase-18-audit-hardening/validation.md](../evidence/phase-18-audit-hardening/validation.md) · **Incident(s):** none
+**Date(s):** 2026-12-12 · **Commit:** `2172843` · **Evidence:** [phase-18-audit-hardening/validation.md](../evidence/phase-18-audit-hardening/validation.md) · **Incident(s):** none
 
 - Took a read-only inventory of the audit policy, GPOs, logon rights, `svc-backup` logon history and computer object ACLs on DC01, FS01 and BK01: 17 identical audit subcategories from GPO-Audit-Policy at the domain root, no File Share auditing, no Deny logon rights in any GPO.
 - Tested what the audit trail records: account and group changes were logged, but creating or deleting an OU left no trace. Added an audit entry on `OU=PAKNAOO` and proved it with the same test before and after (**D-086**, LL-108).
@@ -262,3 +262,14 @@ From this phase all work runs from WKS-001, with DC01 managed over WinRM.
 - Verified Kerberos auditing with a user logon after two wrong passwords; checked the DC01-Backup and FS01 catch-ups after start-up and the regular 21:00 and 21:30 runs.
 - Added [`scripts/18-Set-AuditAndTier0.ps1`](../scripts/18-Set-AuditAndTier0.ps1) for D-085 – D-090, tested on the existing state, after deliberate drift and on a repeat run.
 - Open: the first automatic weekly System State and its log; daily volume of D-086 events; whether LL-110 persists; the DC01-Backup catch-up margin (BK01 up for 23 s); creator entries on the next computer object created by a delegated role; optionally, an FS01 catch-up with D-088 in place.
+
+## Phase 19 — Incidents INC003, INC004, INC006, INC010
+
+**Date(s):** 2026-12-15, 2026-12-18 · **Commit:** _to be added_ · **Evidence:** [phase-19-incidents/validation.md](../evidence/phase-19-incidents/validation.md) · **Incident(s):** [INC003](../incidents/INC003-dns-server-wrong-dhcp-option.md), [INC004](../incidents/INC004-department-drive-folder-renamed.md), [INC006](../incidents/INC006-gpo-not-applied-computer-read.md), [INC010](../incidents/INC010-winrm-access-denied-sysadmins.md)
+
+- Simulated a wrong DNS server on WKS-002's DHCP reservation: drives disconnected and user policy failed with a message about connectivity to a domain controller, while TCP to the DC worked; traced through FW01 Live View to the reservation option and fixed (**INC003**, LL-113, LL-114, LL-115).
+- Simulated a renamed department folder: `T:` reported `OK` but did not open; access-based enumeration showed the new name; who renamed it cannot be determined without File System auditing (**INC004**).
+- Simulated a user GPO scoped to a group by removing Authenticated Users: every tool reported success and `gpresult` gave *Unknown Reason*; a cause test with Domain Computers Read proved the MS16-072 requirement; permissions restored (**INC006**, LL-116).
+- Found that systems administrators could not use WinRM on FS01 with their named accounts; added them to the local Administrators of member servers in `OU=Servers` through Restricted Groups, Tier 0 out of scope, with [`scripts/19-Set-ServerAdminsGpo.ps1`](../scripts/19-Set-ServerAdminsGpo.ps1) (**INC010**, **D-093**).
+- Closed the checks carried over from Phase 18: the first automatic System State, validated in the catalogue rather than the log (**D-084 update**, LL-117); the DC01-Backup catch-up margin, recorded as a known limitation; the daily volume of D-086 events (none in a normal session); the FS01 catch-up with D-088 in place.
+- Open: LL-110 (WKS-001 still decrypts BK01's LAPS password); creator entries on the next computer created by a delegated role (D-070); a retry of the copy to BK01 in `Start-DC01Backup.ps1` (identified, not implemented); WKS-001 licence rearm due 9–16 January 2027.

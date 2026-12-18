@@ -1009,7 +1009,7 @@ Once the Domain profile was configured in Advanced Security, the GPO report show
 - Objects of different types returned from one remote block are formatted with the first object's columns, so the later ones show blank columns. Return strings or use `Format-List`.
 - With `$ErrorActionPreference = 'Stop'` in Windows PowerShell 5.1, any stderr line from a native program such as `wbadmin` stops the script; switch to `Continue` around the call.
 - `New-ScheduledTaskTrigger -At` stores a UTC offset in `StartBoundary`.
-- The first log filter of `Start-DC01Backup.ps1` dropped `wbadmin` lines such as *The backup of files reported by 'NTDS' is complete.* Version .2 splits captured lines on CR before removing the pure progress lines; tested on sample lines. That `wbadmin` joins lines with CR is a hypothesis; the fix works either way.
+- The first log filter of `Start-DC01Backup.ps1` dropped `wbadmin` lines such as *The backup of files reported by 'NTDS' is complete.* Version .2 splits captured lines on CR before removing the pure progress lines; tested on sample lines. That `wbadmin` joins lines with CR is a hypothesis; the fix works either way. **Update (Phase 19, 2026-12-18):** the first automatic System State logged by version .2 shows the *Dhcp Jet Writer* line but no NTDS line; whether `wbadmin` printed one is not known. The content is validated with `wbadmin get items` instead (LL-117).
 
 **Change:** `Start-DC01Backup.ps1` version 2026-12-10.2; trigger reset to local time without an offset.
 
@@ -1056,3 +1056,43 @@ Once the Domain profile was configured in Advanced Security, the GPO report show
 **Change:** sleep disabled on WKS-001 (D-092).
 
 **Takeaway:** Check the power plan of a management station that waits for scheduled jobs. Whether earlier Shared Folder losses were caused by this was not established.
+
+## LL-113 — `Set-DhcpServerv4OptionValue` validates option 006 even when it is given by number
+
+**Phase:** 19 · **Date:** 2026-12-15
+
+**What happened:** To simulate a wrong DNS server (INC003), `Set-DhcpServerv4OptionValue -ReservedIP 10.20.10.101 -OptionId 6 -Value 10.20.20.11` was refused with *10.20.20.11 is not a valid DNS server* (`WIN32 87`) and changed nothing. The address is checked whether it is given with `-DnsServer` or as `-OptionId 6 -Value`. Only `-DnsServer … -Force` skipped the check.
+
+**Takeaway:** The cmdlet protects against typos in option 006, but `-Force` removes that protection; a wrong DNS server can still be set deliberately or by script.
+
+## LL-114 — `-FilterHashtable` on an unreadable log says "No events were found"
+
+**Phase:** 19 · **Date:** 2026-12-15
+
+**What happened:** As `fiona.grant`, `Get-WinEvent -FilterHashtable` on `Microsoft-Windows-GroupPolicy/Operational` returned *No events were found that match the specified selection criteria*, while `Get-WinEvent -LogName` on the same log returned *Attempted to perform an unauthorized operation*.
+
+**Takeaway:** As a standard user, "no events" is not evidence. Confirm that the log is readable first, for example with `-LogName … -MaxEvents 1`.
+
+## LL-115 — "Last time Group Policy was applied" also covers failed processing
+
+**Phase:** 19 · **Date:** 2026-12-15
+
+**What happened:** During INC003, `gpresult /r` showed *Last time Group Policy was applied: 15/12/2026 at 10:40:10*, while the System log has event 1129 (processing failed) at exactly 10:40:10. The GPO list it showed probably came from the previous successful processing; not checked.
+
+**Takeaway:** Check the `gpresult` time against the Group Policy events in the System log (1129, 1501, 1503) before treating it as a successful refresh.
+
+## LL-116 — A user GPO without computer read access fails silently
+
+**Phase:** 19 · **Date:** 2026-12-15
+
+**What happened:** In INC006, after Authenticated Users was removed from a user GPO, `gpupdate` reported success, the System log showed 1503 (*processed successfully*), and `gpresult` listed the GPO as *Not Applied (Unknown Reason)* — although the user was in the group that had Apply. Since MS16-072 the client reads user GPOs in the computer's context, and the computer had no read access. Only `Set-GPPermission` warned, at the moment of the change (KB3163622).
+
+**Takeaway:** When a user GPO shows *Unknown Reason*, check that Authenticated Users or Domain Computers can still read it. Scope a user GPO by giving Apply to the user group and keeping Read for computers.
+
+## LL-117 — Validate System State content in the catalogue, not in the task log
+
+**Phase:** 19 · **Date:** 2026-12-18
+
+**What happened:** The task log of the first automatic System State (version .2 of the script, 2026-12-18) listed the *Dhcp Jet Writer* but no NTDS line; the log of 2026-12-10, written by version .1 with the old filter, listed other writers and no NTDS either. `wbadmin get items -version:12/18/2026-08:06` showed `Application = AD`, `Component = ntds`: the backup contains AD.
+
+**Takeaway:** Prove what a System State backup holds with `wbadmin get versions` and `wbadmin get items -version:<id>`, not with the writer lines that `wbadmin` happens to print.

@@ -1004,3 +1004,25 @@ The exit code is the number of failed steps (0 = success). The small steps run f
 **Limitation:** those accounts' entries had already been removed with `dsacls /R`, on WKS-002 in Phase 15 and on BK01 in Phase 16 (D-070 update of 2026-12-06), and `/R` removes every entry of the account, including any granted at creation. The check therefore does not show whether a delegated join adds creator entries to a new computer object; the build session's hypothesis that they come only with the machine account quota is not tested. The prediction of 2026-12-06, that future computer objects will carry them, is neither confirmed nor refuted.
 
 **Decision:** no clean-up is needed on the existing computer objects. The remaining exposure on them is ownership, already limited by `OWNER RIGHTS` (D-070); BK01's owner is now Domain Admins (D-089). The next computer object created by a delegated role is to be checked for creator entries.
+
+## D-093 - GG_IT_SYSADMINS as local administrators on member servers in OU=Servers, through Restricted Groups
+
+**Context:** INC010: systems administrators could read FS01's LAPS password (D-063) but could not manage FS01 remotely with their named accounts — `GG_IT_SYSADMINS` was neither in the local Administrators group nor in Remote Management Users, the two groups the WinRM endpoint allows. In practice the role would have used the shared local Administrator account.
+
+**Decision:** a new GPO, `GPO-SRV-Sysadmins-LocalAdmin`, with a Restricted Groups entry that makes `GG_IT_SYSADMINS` a member of `BUILTIN\Administrators` (*Member of*). User settings disabled; linked only to `OU=Servers` (FS01 today), so it is not in effect on `OU=Tier0Servers` (BK01) or `OU=Domain Controllers`. Implemented with [`scripts/19-Set-ServerAdminsGpo.ps1`](../scripts/19-Set-ServerAdminsGpo.ps1), which writes `GptTmpl.inf` (`[Group Membership]`) directly, registers the Security client-side extension, keeps the AD `versionNumber` and the `GPT.INI` version equal and links last — the same file-based method as D-088.
+
+**Why *Member of* and not *Members*:** *Member of* adds the group and removes nothing. *Members* replaces the whole membership of the local group, so a mistake could remove Domain Admins or the local Administrator. Only the `__Memberof` line is written; no `__Members` line.
+
+**Alternatives considered:** Remote Management Users only - rejected: it allows the connection but not administrative work, so most tasks would still fail. Domain Admins for the systems administrators - rejected: far too broad, Tier 0. Continuing with the LAPS local account - rejected: a shared account with no per-person audit trail.
+
+**Consequences:** a compromised systems administrator account controls the member servers in `OU=Servers`. That is the same level as before, because the role already held their LAPS passwords; what changes is the path — a named, audited account instead of a shared password. Tier 0 stays out of scope: `adm-sophie.clarke` is denied on BK01 and DC01. The script refuses the link if `Tier0Servers` were under `OU=Servers` and reports `[!]` if the GPO is in effect on Domain Controllers or `Tier0Servers`. Rollback: remove the link, then `Remove-LocalGroupMember` on each server, because Restricted Groups membership stays after the GPO stops applying. Validated in the [Phase 19 validation](../evidence/phase-19-incidents/validation.md), checks 19–25.
+
+## D-084 update (2026-12-18) - First automatic System State and the catch-up margin
+
+**Finding:** the first System State due under the age rule ran as a catch-up on 2026-12-18 after DC01 started: `due: True` at 08:06:31, `System state backup OK` at 08:42:40 (36 minutes), state file updated, `LastResult 0`. The catalogue holds one version, `12/18/2026-08:06`, with `Application = AD` (`ntds`), FRS (SYSVOL) and Registry; BK01 holds one `WindowsImageBackup\DC01` folder (D-081). After missed 21:30 runs the task started about 8 minutes (2026-12-15) and 3 minutes (2026-12-18) after DC01; BK01 starts about 3 minutes after DC01 (D-083), so on 2026-12-18 the task started only 20 s after BK01 — as in Phase 18 (23 s). The copy to BK01 succeeded every time.
+
+**Validation:** [Phase 19 validation](../evidence/phase-19-incidents/validation.md), checks 26–28.
+
+**Limitation:** the log of version .2 showed *Dhcp Jet Writer* but no NTDS line, so the log is not proof of the backup's content (LL-117). The margin before the copy to BK01 is about 20 s in two of three observed catch-ups; a slower BK01 start could make the copy fail, with the exports kept only on DC01 until the next run.
+
+**Decision:** no change to the task. The content of a System State backup is validated with `wbadmin get items -version:<id>`, not with the task log. Known limitation, mitigation identified, not implemented: a retry of the copy to BK01 in `Start-DC01Backup.ps1`.

@@ -143,8 +143,9 @@ IPv6 remains enabled in Windows on DC01, as Microsoft does not support disabling
 | IPv4 | 10.20.20.20/24, gateway 10.20.20.254, DNS 10.20.20.10 |
 | Management | Remote management only from WKS-001 (D-035); remote desktop disabled; NetBIOS over TCP/IP disabled on the adapter (D-066) |
 | Local administrator | Built-in Administrator, password managed by Windows LAPS; decryptable by `GG_IT_SYSADMINS` (D-063) |
+| Local Administrators group | `FS01\Administrator`, Domain Admins and, since Phase 19, `GG_IT_SYSADMINS` through Restricted Groups (D-093) |
 | Time | From DC01 through the domain hierarchy; VMware time synchronisation disabled |
-| GPOs | GPO-SRV-WinRM-Restriction, GPO-SRV-LAPS, GPO-CMP-Inactivity-Lock, GPO-SRV-FS01-Audit-FileShare, Default Domain Policy, GPO-Audit-Policy, GPO-CMP-SvcBackup-Deny-Logon |
+| GPOs | GPO-SRV-WinRM-Restriction, GPO-SRV-LAPS, GPO-CMP-Inactivity-Lock, GPO-SRV-FS01-Audit-FileShare, GPO-SRV-Sysadmins-LocalAdmin, Default Domain Policy, GPO-Audit-Policy, GPO-CMP-SvcBackup-Deny-Logon |
 
 ### File shares
 
@@ -255,7 +256,7 @@ Restore from layer 2 in a remote session: give the target explicitly, `Get-WBBac
 
 The scheduled backup cannot be started on demand; to test it, add a schedule time a few minutes ahead and set it back afterwards (LL-095).
 
-The FS01 backup task catches up after a missed 21:00, a few minutes after FS01 starts; BK01 must be running by then (D-083, LL-103). The DC01 task also has `StartWhenAvailable`; DC01 starts before BK01, and a catch-up of the DC01 task after a missed 21:30 has not been observed yet.
+The FS01 backup task catches up after a missed 21:00, a few minutes after FS01 starts; BK01 must be running by then (D-083, LL-103). The DC01 task also has `StartWhenAvailable`; DC01 starts before BK01, and after a missed 21:30 the task started 3–8 minutes after DC01, twice only about 20 s after BK01 had started. The copy succeeded every time; a retry of the copy is identified but not implemented (D-084 update).
 
 ### Recovery objectives
 
@@ -266,7 +267,7 @@ The lab has no business targets, so this records what it **achieves**, marked as
 | FS01 files | Shadow Copies on `D:` (19:00, 20:00) | Last snapshot | Minutes, user self-service (Previous Versions) | Works (Phase 16); restore time not measured |
 | FS01 files | Windows Server Backup to BK01 (21:00, catch-up at start, D-083) | Last 21:00 run, or the start of the next session if 21:00 was missed | Single folder: minutes; the recovery operation itself about 1 s (INC009) | Measured |
 | Whole FS01 | Rebuild (installation, join, scripts 12 and 16) and restore of `D:` | As above | Not measured | Estimate only |
-| AD (DC01) | System State, every 7 days (D-084) | Up to 7 days plus the time to the next session | Restore in DSRM | **Untested** — DC01 is not restored in this lab |
+| AD (DC01) | System State, every 7 days (D-084) | Up to 7 days plus the time to the next session | Restore in DSRM | **Untested** — DC01 is not restored in this lab; content checked in the catalogue (`Application = AD`, LL-117) |
 | Deleted AD objects | AD Recycle Bin (D-090), objects deleted since 2026-12-12 | The moment of deletion; kept 180 days | Minutes, `Restore-ADObject`, with group membership | Restore tested (Phase 18) |
 | GPOs | `Backup-GPO`, daily, 7 versions | Up to one lab day | Minutes per GPO | Restore tested (`Import-GPO`) |
 | DHCP | Export daily, 7 versions; built-in database backup every 60 minutes on DC01 | One lab day (60 minutes locally) | `Import-DhcpServer` | Import untested |
@@ -386,7 +387,7 @@ Rights are granted to the role groups by [`scripts/14-Set-ADDelegation.ps1`](../
 | Help desk | `OU=Workstations` | Create and delete computers; on computers: reset password, account restrictions, validated writes to DNS host name and SPN (D-061) |
 | Help desk | `OU=Workstations` | Read and reset the Windows LAPS password; decryptor in `GPO-WKS-LAPS` (D-063) |
 | Systems administration (`GG_IT_SYSADMINS`) | Everything the help desk has, by nesting | — |
-| Systems administration | `OU=Servers` | Computer accounts as above; read and reset the Windows LAPS password; decryptor in `GPO-SRV-LAPS` |
+| Systems administration | `OU=Servers` | Computer accounts as above; read and reset the Windows LAPS password; decryptor in `GPO-SRV-LAPS`; local administrator on the member servers through `GPO-SRV-Sysadmins-LocalAdmin`, so WinRM works with the named `adm-` account (D-093, INC010) |
 | Tier 0 (`GG_T0_ADMINS`, kept empty) | `OU=Tier0Servers` | Read the Windows LAPS password; decryptor in `GPO-T0-LAPS`; no other delegation on the OU (D-089) |
 | `OWNER RIGHTS` | Computer objects in `OU=Workstations`, `OU=Servers` and `OU=Tier0Servers` | Read Control only, so the creator of a computer object cannot change its permissions (D-070; confirmed on `OU=Servers` with BK01, D-070 update). The existing objects carry no creator entries; whether a delegated join adds them to a new object is open (D-070 update, Phase 18) |
 
@@ -413,6 +414,7 @@ GPOs are created and linked with PowerShell; settings the GroupPolicy module can
 | GPO-SRV-WinRM-Restriction | Servers (FS01), Tier0Servers (BK01), Domain Controllers | WinRM (TCP 5985/5986) blocked from every address except WKS-001 (D-035) |
 | GPO-SRV-LAPS | Servers | Windows LAPS for the built-in Administrator; backup to AD, encrypted, decryptor `GG_IT_SYSADMINS` (D-063) |
 | GPO-SRV-FS01-Audit-FileShare | Servers, applied to FS01 only (security filtering) | Advanced Audit *File Share*, Success and Failure (D-087) |
+| GPO-SRV-Sysadmins-LocalAdmin | Servers | Restricted Groups, *Member of*: `GG_IT_SYSADMINS` in the local Administrators group; not in effect on Tier0Servers or Domain Controllers (D-093) |
 | GPO-T0-LAPS | Tier0Servers | Windows LAPS as GPO-SRV-LAPS, decryptor `GG_T0_ADMINS` (D-089) |
 | GPO-CMP-Inactivity-Lock | Workstations, Servers, Tier0Servers, Domain Controllers | Machine inactivity limit 900 s for every account (D-064) |
 | GPO-WKS-Security-Baseline | Workstations | Ten hardening settings and Windows Update (D-034); execution policy RemoteSigned (D-065); Delivery Optimization HTTP-only (D-067) |
@@ -449,6 +451,7 @@ Domain controllers have no LAPS policy, so the DSRM password is not managed. Pas
 |---|---|---|
 | Host firewall on servers and DC | GPO-SRV-WinRM-Restriction: Block 5985/5986 except from 10.20.10.100 | In place (Phase 10) |
 | Network | OPNsense: WinRM and ADWS (`P_ADMIN`) to SERVERS only from `H_WKS001` (D-051) | In place (Phase 13) |
+| Authorisation | WinRM endpoint: local Administrators. Domain Admins everywhere; `GG_IT_SYSADMINS` on the member servers in `OU=Servers` only, not on BK01 or DC01 (D-093) | In place (Phase 19) |
 
 ### Audit coverage
 
@@ -548,6 +551,7 @@ The Live View *contains* filter matches part of a value: port `137` also matches
 - No immutable backup copy: `DC01$` and `svc-backup` can delete their own backups.
 - `svc-backup` can read all FS01 data; it cannot log on locally or by RDP (D-088), but its password still allows batch and network logon.
 - Whether a computer object created by a delegated role carries explicit entries for its creator is open; `OWNER RIGHTS` does not remove such entries (D-070 updates of 2026-12-06 and 2026-12-12).
-- The daily volume of directory change events (D-086) is not yet measured.
+- Folder renames and deletions on FS01 cannot be attributed: File System auditing is off; File Share auditing covers only changes to shares (INC004, D-087).
+- After a missed 21:30, the DC01-Backup task can start about 20 s after BK01; the copy has always succeeded, but a retry is not implemented (D-084 update).
 - `Start-WBBackup` with the saved policy fails from a remote session; cause not proven (LL-102).
 - Scheduled task triggers across the change to BST are not tested (D-078).
