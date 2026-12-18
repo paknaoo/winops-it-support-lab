@@ -68,7 +68,7 @@ The configuration of all seven GPOs on 2026-10-28 is in the [Group Policy report
 | 24 | Rule in the GPO | GPMC rule scope — [screenshot](screenshots/phase10_gpo_srv_winrm_rule_scope.png); report — [screenshot](screenshots/phase10_gpo_srv_winrm_report.png) | Block, TCP 5985 and 5986, remote `0.0.0.0-10.20.10.99, 10.20.10.101-255.255.255.255`, all profiles | PASS |
 | 25 | Rule effective on DC01 | `Get-NetFirewallRule -PolicyStore ActiveStore` over WinRM | Enabled, Block, both address ranges | PASS |
 | 26 | After: allowed source still works | WKS-001: `Invoke-Command -ComputerName dc01 { hostname }` | `DC01` | PASS |
-| 27 | After: other sources blocked | Host: `Test-NetConnection 10.20.20.10 -Port 5985` — [screenshot](screenshots/phase10_host_winrm_after.png) | Ping succeeds, TCP fails | PASS — `PingSucceeded : True`, `TcpTestSucceeded : False` |
+| 27 | After: other sources blocked | Host: `Test-NetConnection 10.20.20.10 -Port 5985` — [screenshot](screenshots/phase10_host_winrm_after.png) | Ping succeeds, TCP fails | PASS — `PingSucceeded : True`, `TcpTestSucceeded : False`. Screenshot masked in Phase 20: host prompt shortened to `PS>`, repository path removed (LL-118) |
 
 **Note on checks 23 and 27:** the host has no permanent route to the lab segments (D-001). A route to 10.20.20.0/24 via 10.20.40.254 was added to the active store only for this test and removed afterwards (D-038). An earlier attempt without the route left through the host's Wi-Fi adapter and failed for the wrong reason (LL-034).
 

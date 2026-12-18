@@ -265,7 +265,7 @@ From this phase all work runs from WKS-001, with DC01 managed over WinRM.
 
 ## Phase 19 — Incidents INC003, INC004, INC006, INC010
 
-**Date(s):** 2026-12-15, 2026-12-18 · **Commit:** _to be added_ · **Evidence:** [phase-19-incidents/validation.md](../evidence/phase-19-incidents/validation.md) · **Incident(s):** [INC003](../incidents/INC003-dns-server-wrong-dhcp-option.md), [INC004](../incidents/INC004-department-drive-folder-renamed.md), [INC006](../incidents/INC006-gpo-not-applied-computer-read.md), [INC010](../incidents/INC010-winrm-access-denied-sysadmins.md)
+**Date(s):** 2026-12-15, 2026-12-18 · **Commit:** `e60ceb2` · **Evidence:** [phase-19-incidents/validation.md](../evidence/phase-19-incidents/validation.md) · **Incident(s):** [INC003](../incidents/INC003-dns-server-wrong-dhcp-option.md), [INC004](../incidents/INC004-department-drive-folder-renamed.md), [INC006](../incidents/INC006-gpo-not-applied-computer-read.md), [INC010](../incidents/INC010-winrm-access-denied-sysadmins.md)
 
 - Simulated a wrong DNS server on WKS-002's DHCP reservation: drives disconnected and user policy failed with a message about connectivity to a domain controller, while TCP to the DC worked; traced through FW01 Live View to the reservation option and fixed (**INC003**, LL-113, LL-114, LL-115).
 - Simulated a renamed department folder: `T:` reported `OK` but did not open; access-based enumeration showed the new name; who renamed it cannot be determined without File System auditing (**INC004**).
@@ -273,3 +273,13 @@ From this phase all work runs from WKS-001, with DC01 managed over WinRM.
 - Found that systems administrators could not use WinRM on FS01 with their named accounts; added them to the local Administrators of member servers in `OU=Servers` through Restricted Groups, Tier 0 out of scope, with [`scripts/19-Set-ServerAdminsGpo.ps1`](../scripts/19-Set-ServerAdminsGpo.ps1) (**INC010**, **D-093**).
 - Closed the checks carried over from Phase 18: the first automatic System State, validated in the catalogue rather than the log (**D-084 update**, LL-117); the DC01-Backup catch-up margin, recorded as a known limitation; the daily volume of D-086 events (none in a normal session); the FS01 catch-up with D-088 in place.
 - Open: LL-110 (WKS-001 still decrypts BK01's LAPS password); creator entries on the next computer created by a delegated role (D-070); a retry of the copy to BK01 in `Start-DC01Backup.ps1` (identified, not implemented); WKS-001 licence rearm due 9–16 January 2027.
+
+## Phase 20 — Closure
+
+**Date(s):** 2026-12-18 · **Commit:** _to be added_ · **Evidence:** [phase-20-closure/validation.md](../evidence/phase-20-closure/validation.md) · **Incident(s):** none
+
+- Deleted the last VMware snapshot of FW01, left from after its installation.
+- Removed every reference to planned follow-up work, so that the repository describes a finished project; design rationale that depended on it is kept in neutral terms, and results, dates and evidence are unchanged.
+- Audited the whole repository before it is public: all text for host data and secrets, the tracked file types against the rules, and every screenshot with OCR. One host path on a Phase 10 screenshot was found and masked (LL-118). Domain SIDs of the test domain are kept, with a note.
+- Rewrote the README as the final project page: skills shown, environment with a diagram, featured case studies (backup and recovery, INC012, INC010, INC003), all incidents, security design, known limitations, how to read the repository.
+- Closed with these items documented as known limitations, not pursued: LL-110, creator entries on delegated computer objects (D-070 update), a retry of the copy to BK01 (D-084 update).

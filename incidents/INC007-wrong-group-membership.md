@@ -93,4 +93,3 @@ The prediction before step 3 was that the old Kerberos ticket would reconnect th
 - **D-072:** removing a group membership is not enough to end access at once. For an urgent revocation: remove the membership, close the user's SMB sessions on the file server, and purge the tickets or log the user off.
 - **D-073:** with fast logon optimisation, a group change can need a second logon before the local token and drive mappings show it, while network access follows the new tickets at the first logon. Help desk staff should know that "the drive did not change" and "access changed" can both be true.
 - **D-047 update:** while Liam was in both groups, a later logon gave him a token with both, but `T:` stayed on Sales ([screenshot](screenshots/INC007_fix_e2.png)).
-- **Repository 3:** stale access after a group removal is a detection scenario.

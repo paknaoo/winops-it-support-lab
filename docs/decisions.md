@@ -8,7 +8,7 @@
 
 **Alternatives considered:** Temporary host adapter on USERS - rejected: exposes the firewall GUI on the user segment and lets the host bypass the firewall into a production-like network.
 
-**Consequences:** Management plane is separated from users. Host traffic into other segments is subject to firewall rules. MGMT is shared later with PRTG01 (repo 2) and WAZUH01 (repo 3).
+**Consequences:** Management plane is separated from users. Host traffic into other segments is subject to firewall rules.
 
 ## D-002 - Named host-only VMnets for all lab segments, host adapter only on MGMT
 
@@ -112,7 +112,7 @@
 
 ## D-012 - Reverse lookup zones for all four segments from the start
 
-**Context:** PTR records are needed for servers now, for DHCP clients in USERS (Phase 08) and for PRTG01 and WAZUH01 on MGMT (repositories 2 and 3).
+**Context:** PTR records are needed for servers now, for DHCP clients in USERS (Phase 08) and for any host added later on BACKUP or MGMT.
 
 **Decision:** AD-integrated reverse zones are created for 10.20.10.0/24, 10.20.20.0/24, 10.20.30.0/24 and 10.20.40.0/24, replicated forest-wide.
 
@@ -314,7 +314,7 @@
 
 **Alternatives considered:** Shared Folders on every VM - rejected: an open host–VM channel on servers. Mounting the repository in a VM - rejected: lab systems would have write access to the repository.
 
-**Consequences:** One path for evidence, easy to audit. The share disappears when WKS-001 powers off, so in repository 3 no host channel is left open while attacks are simulated.
+**Consequences:** One path for evidence, easy to audit. The share disappears when WKS-001 powers off, so no host channel stays open between sessions.
 
 ## D-031 - GPOs created and linked with PowerShell; security settings edited in GPMC
 
@@ -338,7 +338,7 @@
 
 ## D-033 - Advanced audit linked at the domain root, before any incident work
 
-**Context:** The incidents in Phase 19 and repository 3 need logon, account and process evidence. Without auditing, events such as 4720 and 4740 are never written.
+**Context:** The incidents of Phase 19 need logon, account and process evidence. Without auditing, events such as 4720 and 4740 are never written.
 
 **Decision:** GPO-Audit-Policy is linked at the domain root, so domain controllers and members get one configuration. It enables *Force audit policy subcategory settings* and the subcategories listed in the Phase 10 validation, command lines in event 4688, PowerShell Script Block Logging (4104) and a 256 MB Security log. Process Creation and Directory Service Changes audit both success and failure, which goes beyond the original plan.
 
@@ -374,7 +374,7 @@
 
 **Alternatives considered:** *Apply local firewall rules: No* - rejected: every Windows rule the workstation needs would have to be rebuilt in the GPO. ICMP from any source - rejected: diagnostics and monitoring only need the lab range.
 
-**Consequences:** Profiles and default actions are controlled centrally, while Windows' own rules keep working. Ping from the lab supports diagnostics now and monitoring in repository 2. The drop log does not yet work on WKS-001 (open issue in the Phase 10 validation).
+**Consequences:** Profiles and default actions are controlled centrally, while Windows' own rules keep working. Ping from the lab supports diagnostics. The drop log does not yet work on WKS-001 (open issue in the Phase 10 validation).
 
 ## D-037 - Screen lock as a user policy on the Users OU
 
@@ -404,7 +404,7 @@
 
 **Decision:** No change in Phase 10. In Phase 13/14 these rules are disabled or restricted by GPO (or Delivery Optimization is set to HTTP only), and the OPNsense policy becomes the second layer for USERS ↔ USERS and SERVERS → USERS traffic.
 
-**Consequences:** Until then, the RPC endpoint mapper on workstations is reachable from the whole lab. This is part of the attack surface described in repository 3.
+**Consequences:** Until then, the RPC endpoint mapper on workstations is reachable from the whole lab.
 
 ## D-039 - Firewall configured only through Windows Defender Firewall with Advanced Security
 
@@ -574,7 +574,7 @@
 
 **Alternatives considered:** Allowing the host to manage the Windows servers directly - rejected: it would bypass WKS-001 as the single administration point (D-030, D-035).
 
-**Consequences:** The host manages FW01 only; Windows administration happens on WKS-001. Monitoring from MGMT (repository 2) will need its own narrow rules, for example ICMP to the servers.
+**Consequences:** The host manages FW01 only; Windows administration happens on WKS-001. Any monitoring from MGMT would need its own narrow rules, for example ICMP to the servers.
 
 ## D-056 - Cutover procedure: inventory, explicit rules, disable, test, delete
 
@@ -808,13 +808,13 @@
 
 ## D-077 - Backup status marker written by FS01$ from a SYSTEM task
 
-**Context:** repository 2 needs to tell whether the FS01 backup is current without reading the backup itself; the planned PRTG check reads the age of a marker file.
+**Context:** it should be possible to tell whether the FS01 backup is current without reading the backup itself — by hand or by a monitoring check — from the age of a small marker file.
 
 **Decision:** the task `\paknaoo\FS01-BackupStatusMarker` runs as SYSTEM on FS01, triggered by event 4 (backup finished successfully) in `Microsoft-Windows-Backup` with a 30-second delay. It runs `C:\Scripts\Write-BackupStatus.ps1`, which reads `Get-WBSummary` and writes JSON to `\\BK01\Status$\FS01_backup_status.json`: computer, last successful backup time, last result, number of versions and the time written, ISO 8601 with offset. The write goes out as the computer account `FS01$`. `C:\Scripts` allows only SYSTEM and Administrators.
 
 **Alternatives considered:** running the script as `svc-backup` with a stored password - rejected: a password in a scheduled task or script for no gain, since the computer account can write without one.
 
-**Consequences:** tested live: the marker was written about 30 seconds after event 4, and its owner on BK01 is `FS01$`. `LastSuccessfulBackupTime` is the start time of the backup. Anyone who could edit the script would run code as SYSTEM on FS01, hence the folder ACL.
+**Consequences:** tested live: the marker was written about 30 seconds after event 4, and its owner on BK01 is `FS01$`. `LastSuccessfulBackupTime` is the start time of the backup. Anyone who could edit the script would run code as SYSTEM on FS01, hence the folder ACL. In this repository the marker is checked by its timestamp on BK01; no monitoring tool reads it.
 
 ## D-078 - Shadow Copies on FS01 D: as backup layer 1
 
@@ -902,7 +902,7 @@ The exit code is the number of failed steps (0 = success). The small steps run f
 
 **Alternatives considered:** two tasks, daily configuration and Sunday System State - rejected: both would run at 21:30 on Sundays, and after a break both would catch up in the same minute into the same folder. Everything daily - rejected: load on DC01. Manual - rejected: nobody remembers.
 
-**Consequences:** tested by a run without System State and by a run with the state file set to an old date ([Phase 17 validation](../evidence/phase-17-backup-recovery/validation.md), checks 25–33). RPO for AD is up to seven days plus the time to the next session. The trigger created with `New-ScheduledTaskTrigger` was stored with `+00:00` and was reset to local time without an offset, consistent with the FS01 triggers (LL-107). DC01 memory stays at 2 GB: 22 % free during System State, 38 % after; to be revisited if monitoring in repository 2 shows sustained pressure. Open: the first automatic weekly System State (due from 2026-12-17) has to show the NTDS and Dhcp Jet Writer lines in the log of version .2.
+**Consequences:** tested by a run without System State and by a run with the state file set to an old date ([Phase 17 validation](../evidence/phase-17-backup-recovery/validation.md), checks 25–33). RPO for AD is up to seven days plus the time to the next session. The trigger created with `New-ScheduledTaskTrigger` was stored with `+00:00` and was reset to local time without an offset, consistent with the FS01 triggers (LL-107). DC01 memory stays at 2 GB: 22 % free during System State, 38 % after; to be revisited if sustained memory pressure is seen. Open: the first automatic weekly System State (due from 2026-12-17) has to show the NTDS and Dhcp Jet Writer lines in the log of version .2.
 
 ## D-085 - Protect OU=Domain Controllers from accidental deletion
 
@@ -981,7 +981,7 @@ The exit code is the number of failed steps (0 = success). The small steps run f
 
 **Decision:** logging enabled on the FS01 rule as well (Firewall → Rules → SERVERS).
 
-**Alternatives considered:** logging off on both - rejected: backup traffic is low volume, and the log is useful for repositories 2 and 3.
+**Alternatives considered:** logging off on both - rejected: backup traffic is low volume, and the log shows which backup connections reached BK01.
 
 **Consequences:** every new SMB connection to BK01 from FS01 or DC01 appears in Live View with its rule label ([Phase 18 validation](../evidence/phase-18-audit-hardening/validation.md), checks 45–46).
 

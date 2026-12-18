@@ -103,4 +103,4 @@ Starting the service corrected the clock at once: Kernel-General ID 1 by `svchos
 
 - **Lesson (LL-106):** with a 30-minute skew the user saw nothing. The skew showed on DC01 (4769 with `0x25`) and in `klist tgt` on the workstation (`TimeSkew`), and in timestamps that no longer line up between machines.
 - **Not explained:** exactly when the Kerberos client starts compensating (no `0x25` at the TGT request at 10:51:17); the −1.76 s offset shortly after start-up.
-- **Audit verification (Phase 18):** the 4768, 4769 and 4771 events from this incident are evidence for the audit review; the `0x18` pattern is also input for password-spraying detection in repository 3.
+- **Audit verification (Phase 18):** the 4768, 4769 and 4771 events from this incident are evidence for the audit review.

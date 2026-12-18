@@ -12,7 +12,7 @@ All lab segments are host-only VMnets in VMware Workstation Pro 25H2, named with
 | USERS | VMnet12 | `winops-users` | 10.20.10.0/24 | 10.20.10.254 | No | Disabled | Workstations |
 | SERVERS | VMnet13 | `winops-servers` | 10.20.20.0/24 | 10.20.20.254 | No | Disabled | DC01, FS01 |
 | BACKUP | VMnet14 | `winops-backup` | 10.20.30.0/24 | 10.20.30.254 | No | Disabled | BK01; backup traffic from FS01 and DC01 only |
-| MGMT | VMnet15 | `winops-mgmt` | 10.20.40.0/24 | 10.20.40.254 | Yes — host 10.20.40.1 | Disabled | Host management access (D-001); monitoring and security tooling later |
+| MGMT | VMnet15 | `winops-mgmt` | 10.20.40.0/24 | 10.20.40.254 | Yes — host 10.20.40.1 | Disabled | Host management access to FW01 only (D-001, D-055) |
 
 Only MGMT has a host virtual adapter, so the host cannot bypass the firewall to reach USERS, SERVERS or BACKUP (D-001).
 
@@ -245,7 +245,7 @@ Backup (Phase 16): Shadow Copies on `D:` (D-078), Windows Server Backup of `D:` 
 |---|---|---|---|---|
 | 1 — Shadow Copies | `D:` on FS01, shadow storage on `D:`, max 4 GB (D-078) | FS01 | Daily 19:00 and 20:00 | A deleted or overwritten file or folder, by the user or help desk through Previous Versions |
 | 2 — Windows Server Backup | `D:` on FS01, VSS copy backup (D-079) | `\\BK01\Backup$`, one copy only (D-081) | Daily 21:00, as `svc-backup` (D-080) | Anything on `D:`, including loss of the volume (INC009) |
-| Status marker | JSON with the last successful backup, written as `FS01$` (D-077) | `\\BK01\Status$\FS01_backup_status.json` | 30 s after each successful backup (event 4) | — (read by monitoring in repository 2) |
+| Status marker | JSON with the last successful backup, written as `FS01$` (D-077) | `\\BK01\Status$\FS01_backup_status.json` | 30 s after each successful backup (event 4) | — (a health signal, checked by its timestamp; no monitoring tool reads it) |
 | DC01 System State | AD database, SYSVOL, registry, as `DC01$` (D-082) | `\\BK01\DCBackup$\WindowsImageBackup`, one copy only | Within the 21:30 task when the last success is 7 days old (D-084) | The whole directory, in DSRM — not tested |
 | DC01 configuration | `Backup-GPO -All` and `Export-DhcpServer -Leases` (D-084) | `C:\Backup` on DC01 and `\\BK01\DCBackup$\Config`, 7 versions each | Daily 21:30, as SYSTEM | One GPO (`Import-GPO`, tested); DHCP (`Import-DhcpServer`, not tested) |
 | FW01 configuration | Encrypted XML export, by hand after changes | The host, outside the repository | After changes | Full restore with reboot, tested (Phase 17) |
@@ -531,8 +531,8 @@ The Live View *contains* filter matches part of a value: port `137` also matches
 ## Known gaps
 
 - FW01 is administered as root (by key only); a named administrator account with `sudo` is the production practice (D-054).
-- Monitoring from MGMT (repository 2) has no rules yet; MGMT is blocked from every lab segment (D-055).
-- The FW01 configuration is exported by hand after changes; nothing schedules it. FW01 still has an old VMware snapshot from after installation; reverting it would remove the configuration of Phases 02–17 (Phase 20).
+- There is no monitoring system: MGMT is blocked from every lab segment (D-055), and the backup status marker (D-077) is checked by hand.
+- The FW01 configuration is exported by hand after changes; nothing schedules it. The old VMware snapshot of FW01 from after installation was deleted in Phase 20; FW01 has no snapshot.
 - DC01's System State backup has never been restored (no DC01 restores in this lab); the network target keeps one copy.
 - The built-in Administrator is still used for configuration work, including local administration on WKS-002, and is the only member of Schema Admins. Best practice keeps Schema Admins empty except during a schema change.
 - The DSRM password on DC01 is not managed by Windows LAPS (D-062).

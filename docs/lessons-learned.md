@@ -1096,3 +1096,13 @@ Once the Domain profile was configured in Advanced Security, the GPO report show
 **What happened:** The task log of the first automatic System State (version .2 of the script, 2026-12-18) listed the *Dhcp Jet Writer* but no NTDS line; the log of 2026-12-10, written by version .1 with the old filter, listed other writers and no NTDS either. `wbadmin get items -version:12/18/2026-08:06` showed `Application = AD`, `Component = ntds`: the backup contains AD.
 
 **Takeaway:** Prove what a System State backup holds with `wbadmin get versions` and `wbadmin get items -version:<id>`, not with the writer lines that `wbadmin` happens to print.
+
+## LL-118 — A host path on a screenshot was missed until a final OCR audit
+
+**Phase:** 20 · **Date:** 2026-12-18
+
+**What happened:** Before the repository was closed, all text was searched for host data and every screenshot was read with OCR. The text was clean, but one host-side screenshot from Phase 10 (`phase10_host_winrm_after.png`) still showed the host prompt with the host account's user path and the transcript path. The per-phase checks had looked at commands and results, not at the prompt. The image was masked; the unmasked version stays in the commit history from Phase 10 on.
+
+**Change:** prompts shortened to `PS>` and the path replaced on the image; OCR added to the closing audit.
+
+**Takeaway:** Text inside images is text. Before publishing, read screenshots with OCR and search the result with the same patterns as the documents — and shorten the prompt before taking a host screenshot, not afterwards.
