@@ -276,7 +276,7 @@ From this phase all work runs from WKS-001, with DC01 managed over WinRM.
 
 ## Phase 20 — Closure
 
-**Date(s):** 2026-12-18 · **Commit:** _to be added_ · **Evidence:** [phase-20-closure/validation.md](../evidence/phase-20-closure/validation.md) · **Incident(s):** none
+**Date(s):** 2026-12-18 · **Commit:** `983109a` · **Evidence:** [phase-20-closure/validation.md](../evidence/phase-20-closure/validation.md) · **Incident(s):** none
 
 - Deleted the last VMware snapshot of FW01, left from after its installation.
 - Removed every reference to planned follow-up work, so that the repository describes a finished project; design rationale that depended on it is kept in neutral terms, and results, dates and evidence are unchanged.
